@@ -1,0 +1,13 @@
+{
+  "project_name": "AFK",
+  "slogan": "Go AFK. Earn TIME.",
+  "coin_name": "TimeCoin",
+  "ticker": "TIME",
+  "decimals": 8,
+  "epoch_duration_sec": 900,
+  "total_minting_years": 20,
+  "total_minting_epochs": 701280,
+  "creator_wallet": "AFK_CREATOR_MULTISIG_0001",
+  "hard_cap_time": 35905536.0,
+  "hard_cap_micro": 3590553600000000
+}

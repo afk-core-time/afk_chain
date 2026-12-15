@@ -1,0 +1,5 @@
+target/
+afk_mobile/build/
+afk_mobile/.dart_tool/
+*.db
+afk_wallet_*.json
