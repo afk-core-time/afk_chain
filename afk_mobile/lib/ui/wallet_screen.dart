@@ -1,4 +1,7 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/app_state.dart';
 import '../services/node_bridge.dart';
@@ -26,6 +29,34 @@ class _WalletScreenState extends State<WalletScreen> {
   final _peerController = TextEditingController(text: '127.0.0.1:9000');
   final _recipientController = TextEditingController();
   final _amountController = TextEditingController(text: '10');
+
+  Future<void> _scanRecipientQr() async {
+    if (Platform.isLinux) {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim() ?? '';
+      if (!mounted) return;
+      if (text.isNotEmpty) {
+        setState(() => _recipientController.text = text);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Adresse aus Zwischenablage eingefügt: $text')),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Linux-Desktop: Keine Kamera-API aktiv – kopiere eine Adresse in die Zwischenablage.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final scanned = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const _QrScannerPage()),
+    );
+    if (scanned != null && scanned.isNotEmpty && mounted) {
+      setState(() => _recipientController.text = scanned.trim());
+    }
+  }
 
   void _showReceiveQrDialog() {
     showDialog(
@@ -74,191 +105,302 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
+  IconData _txIcon(String type) {
+    switch (type) {
+      case 'claim':
+        return Icons.bolt;
+      case 'vault':
+        return Icons.lock;
+      default:
+        return Icons.north_east;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final sendAmount = double.tryParse(_amountController.text) ?? 10.0;
     final feePreview = widget.bridge.previewTransferFees(sendAmount);
     final lockEpochs = widget.bridge.getVaultDurationEpochs(selectedVaultMonths);
-
-    return ListenableBuilder(
-      listenable: widget.appState,
-      builder: (context, _) {
-        final liquidTime = widget.appState.liquidTime;
-        final lockedTime = widget.appState.lockedTime;
-
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            Card(
-              elevation: 2,
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Verfügbares Guthaben', style: TextStyle(fontSize: 14)),
-                        Chip(
-                          label: Text(
-                            peerConnected
-                                ? 'P2P Verbunden (9000)'
-                                : (widget.bridge.rustCoreConnected ? 'Rust-FFI Aktiv' : 'Offline'),
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      '${liquidTime.toStringAsFixed(8)} TIME',
-                      style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      'Eigene Adresse: ${widget.appState.walletAddress}',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text('Tresor: ${lockedTime.toStringAsFixed(4)} TIME'),
-                        OutlinedButton.icon(
-                          onPressed: _showReceiveQrDialog,
-                          icon: const Icon(Icons.qr_code_2),
-                          label: const Text('Empfangs-QR'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _peerController,
-                    decoration: const InputDecoration(
-                      labelText: 'Desktop-Node Peer (IP:Port)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: () {
-                    final ok = widget.bridge.connectToPeerNode(
-                      _peerController.text.trim(),
-                      widget.appState.walletAddress,
-                    );
-                    setState(() => peerConnected = ok);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(ok
-                            ? 'Verbunden mit ${_peerController.text}!'
-                            : 'Node auf ${_peerController.text} nicht erreichbar.'),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.link),
-                  label: const Text('Verbinden'),
-                ),
-              ],
-            ),
-            const Divider(height: 28),
-            const Text(
-              'Echter P2P-Transfer (TimeCoin senden)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _recipientController,
-              decoration: const InputDecoration(
-                labelText: 'Empfänger-Wallet-Adresse (afk1... aus Terminal 9000)',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _amountController,
-              keyboardType: TextInputType.number,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Betrag in TIME',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Empfänger erhält (99,90 %): ${feePreview['receiver']!.toStringAsFixed(4)} TIME '
-              '(0,10 % Gebühr: 0,05 % Creator / 0,01 % 24h / 0,04 % 30d)',
-              style: const TextStyle(fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            FilledButton.icon(
-              onPressed: liquidTime >= sendAmount && sendAmount > 0
-                  ? () {
-                      final target = _recipientController.text.trim().isEmpty
-                          ? 'stealth_demo_recipient_0001'
-                          : _recipientController.text.trim();
-                      final sent = widget.bridge.sendTimeViaP2p(
-                        peerAddr: _peerController.text.trim(),
-                        mnemonic: widget.mnemonic,
-                        receiver: target,
-                        amountTime: sendAmount,
-                        nonce: widget.appState.nonce,
-                      );
-                      widget.appState.spendTime(sendAmount);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(sent
-                              ? '${sendAmount.toStringAsFixed(2)} TIME live per P2P an ${_peerController.text} gesendet!'
-                              : 'Lokal abgebucht (Peer ${_peerController.text} war offline).'),
-                        ),
-                      );
-                    }
-                  : null,
-              icon: const Icon(Icons.send),
-              label: const Text('TIME per P2P senden'),
-            ),
-            const Divider(height: 28),
-            const Text(
-              'Time-Lock-Spar-Tresor (3 / 6 / 12 Monate)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButton<int>(
-                    isExpanded: true,
-                    value: selectedVaultMonths,
-                    items: const [
-                      DropdownMenuItem(value: 3, child: Text('3 Monate (8.640 Epochen)')),
-                      DropdownMenuItem(value: 6, child: Text('6 Monate (17.280 Epochen)')),
-                      DropdownMenuItem(value: 12, child: Text('12 Monate (34.560 Epochen)')),
-                    ],
-                    onChanged: (v) => setState(() => selectedVaultMonths = v ?? 6),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                FilledButton.tonalIcon(
-                  onPressed: liquidTime >= 10.0
-                  ? () => widget.appState.lockInVault(10.0)
+return ListenableBuilder(
+listenable: widget.appState,
+builder: (context, _) {
+final liquidTime = widget.appState.liquidTime;
+final lockedTime = widget.appState.lockedTime;
+final history = widget.appState.history;
+return ListView(
+padding: const EdgeInsets.all(16),
+children: [
+Card(
+elevation: 2,
+child: Padding(
+padding: const EdgeInsets.all(16),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+const Text('Verfügbares Guthaben', style: TextStyle(fontSize: 14)),
+Chip(
+label: Text(
+peerConnected
+? 'P2P Verbunden (9000)'
+: (widget.bridge.rustCoreConnected ? 'Rust-FFI Aktiv' : 'Offline'),
+style: const TextStyle(fontSize: 11),
+),
+),
+],
+),
+Text(
+'${liquidTime.toStringAsFixed(8)} TIME',
+style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+),
+const SizedBox(height: 6),
+SelectableText(
+'Eigene Adresse: ${widget.appState.walletAddress}',
+style: const TextStyle(fontSize: 12, color: Colors.grey),
+),
+const SizedBox(height: 10),
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+Text('Tresor: ${lockedTime.toStringAsFixed(4)} TIME'),
+OutlinedButton.icon(
+onPressed: _showReceiveQrDialog,
+icon: const Icon(Icons.qr_code_2),
+label: const Text('Empfangs-QR'),
+),
+],
+),
+],
+),
+),
+),
+const SizedBox(height: 12),
+Row(
+children: [
+Expanded(
+child: TextField(
+controller: _peerController,
+decoration: const InputDecoration(
+labelText: 'Desktop-Node Peer (IP:Port)',
+border: OutlineInputBorder(),
+isDense: true,
+),
+),
+),
+const SizedBox(width: 8),
+FilledButton.tonalIcon(
+onPressed: () {
+final ok = widget.bridge.connectToPeerNode(
+_peerController.text.trim(),
+widget.appState.walletAddress,
+);
+setState(() => peerConnected = ok);
+ScaffoldMessenger.of(context).showSnackBar(
+SnackBar(
+content: Text(ok
+? 'Verbunden mit ${_peerController.text}!'
+: 'Node auf ${_peerController.text} nicht erreichbar.'),
+),
+);
+},
+icon: const Icon(Icons.link),
+label: const Text('Verbinden'),
+),
+],
+),
+const Divider(height: 28),
+const Text(
+'Echter P2P-Transfer (TimeCoin senden)',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+const SizedBox(height: 8),
+Row(
+children: [
+Expanded(
+child: TextField(
+controller: _recipientController,
+decoration: const InputDecoration(
+labelText: 'Empfänger-Wallet-Adresse (afk1... oder QR)',
+border: OutlineInputBorder(),
+isDense: true,
+),
+),
+),
+const SizedBox(width: 8),
+IconButton.filledTonal(
+tooltip: Platform.isLinux ? 'Aus Zwischenablage einfügen' : 'QR-Code scannen',
+onPressed: _scanRecipientQr,
+icon: Icon(Platform.isLinux ? Icons.content_paste : Icons.qr_code_scanner),
+),
+],
+),
+const SizedBox(height: 8),
+TextField(
+controller: _amountController,
+keyboardType: TextInputType.number,
+onChanged: (_) => setState(() {}),
+decoration: const InputDecoration(
+labelText: 'Betrag in TIME',
+border: OutlineInputBorder(),
+isDense: true,
+),
+),
+const SizedBox(height: 8),
+Text(
+'Empfänger erhält (99,90 %): ${feePreview['receiver']!.toStringAsFixed(4)} TIME '
+'(0,10 % Gebühr: 0,05 % Creator / 0,01 % 24h / 0,04 % 30d)',
+style: const TextStyle(fontSize: 12),
+),
+const SizedBox(height: 10),
+FilledButton.icon(
+onPressed: liquidTime >= sendAmount && sendAmount > 0
+? () {
+final target = _recipientController.text.trim().isEmpty
+? 'stealth_demo_recipient_0001'
+: _recipientController.text.trim();
+final sent = widget.bridge.sendTimeViaP2p(
+peerAddr: _peerController.text.trim(),
+mnemonic: widget.mnemonic,
+receiver: target,
+amountTime: sendAmount,
+nonce: widget.appState.nonce,
+);
+widget.appState.spendTime(
+sendAmount,
+receiver: target,
+liveP2p: sent,
+);
+ScaffoldMessenger.of(context).showSnackBar(
+SnackBar(
+content: Text(sent
+? '${sendAmount.toStringAsFixed(2)} TIME live per P2P an ${_peerController.text} gesendet!'
+: 'Lokal abgebucht (Peer ${_peerController.text} war offline).'),
+),
+);
+}
+: null,
+icon: const Icon(Icons.send),
+label: const Text('TIME per P2P senden'),
+),
+const Divider(height: 28),
+const Text(
+'Time-Lock-Spar-Tresor (3 / 6 / 12 Monate)',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+Row(
+children: [
+Expanded(
+child: DropdownButton(
+isExpanded: true,
+value: selectedVaultMonths,
+items: const [
+DropdownMenuItem(value: 3, child: Text('3 Monate (8.640 Epochen)')),
+DropdownMenuItem(value: 6, child: Text('6 Monate (17.280 Epochen)')),
+DropdownMenuItem(value: 12, child: Text('12 Monate (34.560 Epochen)')),
+],
+onChanged: (v) => setState(() => selectedVaultMonths = v ?? 6),
+),
+),
+const SizedBox(width: 12),
+FilledButton.tonalIcon(
+onPressed: liquidTime >= 10.0
+? () => widget.appState.lockInVault(10.0, months: selectedVaultMonths)
 : null,
 icon: const Icon(Icons.lock),
 label: Text('10 TIME ($lockEpochs Ep.)'),
 ),
 ],
 ),
+const Divider(height: 28),
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+const Text(
+'Transaktions-Historie',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+Text(
+'${history.length} Einträge',
+style: const TextStyle(fontSize: 12, color: Colors.grey),
+),
+],
+),
+const SizedBox(height: 8),
+if (history.isEmpty)
+const Card(
+child: Padding(
+padding: EdgeInsets.all(16),
+child: Text(
+'Noch keine Bewegungen vorhanden. Sende TIME, lege einen Tresor an oder claime deine Offline-Epochen.',
+style: TextStyle(fontSize: 13, color: Colors.grey),
+),
+),
+)
+else
+...history.map(
+(tx) => Card(
+margin: const EdgeInsets.only(bottom: 8),
+child: ListTile(
+leading: CircleAvatar(
+backgroundColor: tx.isIncoming
+? Colors.teal.withValues(alpha: 0.2)
+: Colors.amber.withValues(alpha: 0.15),
+child: Icon(
+_txIcon(tx.type),
+color: tx.isIncoming ? Colors.tealAccent : Colors.amber,
+),
+),
+title: Text(
+tx.title,
+style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+),
+subtitle: Text(
+'${tx.subtitle}\n${tx.timestamp}',
+style: const TextStyle(fontSize: 12),
+),
+isThreeLine: true,
+trailing: Text(
+'${tx.isIncoming ? '+' : '-'}${tx.amount.toStringAsFixed(2)} TIME',
+style: TextStyle(
+fontWeight: FontWeight.bold,
+color: tx.isIncoming ? Colors.tealAccent : Colors.orangeAccent,
+),
+),
+),
+),
+),
 ],
 );
 },
+);
+}
+}
+class _QrScannerPage extends StatefulWidget {
+const _QrScannerPage();
+@override
+State<_QrScannerPage> createState() => _QrScannerPageState();
+}
+class _QrScannerPageState extends State<_QrScannerPage> {
+bool _handled = false;
+@override
+Widget build(BuildContext context) {
+return Scaffold(
+appBar: AppBar(title: const Text('Empfänger-QR-Code scannen')),
+body: MobileScanner(
+onDetect: (capture) {
+if (_handled) return;
+for (final barcode in capture.barcodes) {
+final value = barcode.rawValue;
+if (value != null && value.isNotEmpty) {
+_handled = true;
+Navigator.of(context).pop(value);
+break;
+}
+}
+},
+),
 );
 }
 }

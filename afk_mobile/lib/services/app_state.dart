@@ -2,6 +2,42 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 
+class TxRecord {
+  final String type; // 'send', 'claim', 'vault'
+  final String title;
+  final String subtitle;
+  final double amount;
+  final bool isIncoming;
+  final String timestamp;
+
+  TxRecord({
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.isIncoming,
+    required this.timestamp,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'title': title,
+        'subtitle': subtitle,
+        'amount': amount,
+        'isIncoming': isIncoming,
+        'timestamp': timestamp,
+      };
+
+  factory TxRecord.fromJson(Map<String, dynamic> json) => TxRecord(
+        type: (json['type'] as String?) ?? 'send',
+        title: (json['title'] as String?) ?? 'Transaktion',
+        subtitle: (json['subtitle'] as String?) ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+        isIncoming: (json['isIncoming'] as bool?) ?? false,
+        timestamp: (json['timestamp'] as String?) ?? '',
+      );
+}
+
 class AfkAppState extends ChangeNotifier {
   final String walletAddress;
   double liquidTime = 100.0;
@@ -14,6 +50,7 @@ class AfkAppState extends ChangeNotifier {
   double totalTimeEarned = 100.0;
   int unspentLazyClaims = 14;
   bool buddySessionActive = true;
+  List<TxRecord> history = [];
 
   AfkAppState({required this.walletAddress}) {
     _load();
@@ -30,6 +67,15 @@ class AfkAppState extends ChangeNotifier {
     return File('${Directory.systemTemp.path}/afk_state_$suffix.json');
   }
 
+  String _nowFormatted() {
+    final now = DateTime.now();
+    final d = now.day.toString().padLeft(2, '0');
+    final m = now.month.toString().padLeft(2, '0');
+    final h = now.hour.toString().padLeft(2, '0');
+    final min = now.minute.toString().padLeft(2, '0');
+    return '$d.$m.${now.year} $h:$min';
+  }
+
   void _load() {
     try {
       final file = _stateFile();
@@ -44,6 +90,12 @@ class AfkAppState extends ChangeNotifier {
       totalTimeEarned = (data['totalTimeEarned'] as num?)?.toDouble() ?? 100.0;
       unspentLazyClaims = (data['unspentLazyClaims'] as num?)?.toInt() ?? 14;
       buddySessionActive = (data['buddySessionActive'] as bool?) ?? true;
+      final rawList = data['history'] as List<dynamic>?;
+      if (rawList != null) {
+        history = rawList
+            .map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
     } catch (_) {}
   }
 
@@ -59,23 +111,49 @@ class AfkAppState extends ChangeNotifier {
         'totalTimeEarned': totalTimeEarned,
         'unspentLazyClaims': unspentLazyClaims,
         'buddySessionActive': buddySessionActive,
+        'history': history.map((e) => e.toJson()).toList(),
       };
       _stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
     } catch (_) {}
   }
 
-  void spendTime(double amount) {
+  void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
     liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
     nonce += 1;
+    final shortAddr = receiver.length > 16
+        ? '${receiver.substring(0, 12)}...${receiver.substring(receiver.length - 4)}'
+        : receiver;
+    history.insert(
+      0,
+      TxRecord(
+        type: 'send',
+        title: liveP2p ? 'P2P-Transfer gesendet' : 'Transfer (lokal verbucht)',
+        subtitle: 'An: $shortAddr',
+        amount: amount,
+        isIncoming: false,
+        timestamp: _nowFormatted(),
+      ),
+    );
     _save();
     notifyListeners();
   }
 
-  void lockInVault(double amount) {
+  void lockInVault(double amount, {int months = 6}) {
     if (liquidTime < amount) return;
     liquidTime -= amount;
     lockedTime += amount;
     activeVaults += 1;
+    history.insert(
+      0,
+      TxRecord(
+        type: 'vault',
+        title: 'Time-Lock-Tresor ($months Monate)',
+        subtitle: 'Gesperrt im Spar-Tresor #$activeVaults',
+        amount: amount,
+        isIncoming: false,
+        timestamp: _nowFormatted(),
+      ),
+    );
     _save();
     notifyListeners();
   }
@@ -88,11 +166,23 @@ class AfkAppState extends ChangeNotifier {
 
   void claimLazyEpochs() {
     if (unspentLazyClaims <= 0) return;
-    final reward = unspentLazyClaims * 0.32;
-    totalOfflineEpochs += unspentLazyClaims;
+    final claimedEpochs = unspentLazyClaims;
+    final reward = claimedEpochs * 0.32;
+    totalOfflineEpochs += claimedEpochs;
     totalTimeEarned += reward;
     liquidTime += reward;
     unspentLazyClaims = 0;
+    history.insert(
+      0,
+      TxRecord(
+        type: 'claim',
+        title: 'Standby-Belohnung (Lazy-Claim)',
+        subtitle: '$claimedEpochs Offline-Epochen (${claimedEpochs * 15} Min.)',
+        amount: reward,
+        isIncoming: true,
+        timestamp: _nowFormatted(),
+      ),
+    );
     _save();
     notifyListeners();
   }

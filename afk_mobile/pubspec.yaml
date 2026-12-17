@@ -38,6 +38,7 @@ dependencies:
   ffi: ^2.2.0
   pdf: ^3.13.1
   qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.1
 
 dev_dependencies:
   flutter_test:
