@@ -10,7 +10,7 @@ pub mod transaction;
 pub mod wallet;
 
 use network::{P2pNetwork, P2pWireMessage};
-use rewards::MICRO_UNIT;
+use rewards::{calculate_non_winner_share, get_epoch_pools, MICRO_UNIT, TOTAL_MINTING_EPOCHS};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -49,22 +49,44 @@ pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *m
         }
     };
 
-    let mut incoming = Vec::new();
+    let mut events = Vec::new();
     for msg in messages {
-        if let P2pWireMessage::NewTransaction { tx, .. } = msg {
-            if tx.receiver == my_addr && tx.verify_signature() {
-                let split = tx.calculate_split(1, rewards::TOTAL_MINTING_EPOCHS);
-                let amount_time = (split.receiver_amount as f64) / (MICRO_UNIT as f64);
-                incoming.push(serde_json::json!({
-                    "sender": tx.sender,
-                    "amount_time": amount_time,
-                    "nonce": tx.nonce
-                }));
+        match msg {
+            P2pWireMessage::NewTransaction { tx, .. } => {
+                if tx.receiver == my_addr && tx.verify_signature() {
+                    let split = tx.calculate_split(1, TOTAL_MINTING_EPOCHS);
+                    let amount_time = (split.receiver_amount as f64) / (MICRO_UNIT as f64);
+                    events.push(serde_json::json!({
+                        "kind": "tx",
+                        "sender": tx.sender,
+                        "amount_time": amount_time,
+                        "epoch": 0
+                    }));
+                }
             }
+            P2pWireMessage::NewBlock { block } => {
+                if block.validate().is_ok() {
+                    let is_main_winner = block.main_winners.iter().any(|w| w.wallet == my_addr);
+                    let reward_micro = if is_main_winner {
+                        32_000_000
+                    } else {
+                        let (_, non_winner_pool) = get_epoch_pools(block.epoch, 0);
+                        calculate_non_winner_share(non_winner_pool, block.active_standby_count.max(1))
+                    };
+                    let amount_time = (reward_micro as f64) / (MICRO_UNIT as f64);
+                    events.push(serde_json::json!({
+                        "kind": if is_main_winner { "block_win" } else { "block_share" },
+                        "sender": format!("Epoche #{}", block.epoch),
+                        "amount_time": amount_time,
+                        "epoch": block.epoch
+                    }));
+                }
+            }
+            P2pWireMessage::Hello { .. } => {}
         }
     }
 
-    let json = serde_json::to_string(&incoming).unwrap_or_else(|_| "[]".into());
+    let json = serde_json::to_string(&events).unwrap_or_else(|_| "[]".into());
     CString::new(json).unwrap().into_raw()
 }
 
@@ -152,7 +174,7 @@ pub extern "C" fn afk_calc_receiver_micro_ffi(
         is_active_fullnode,
         signature: String::new(),
     };
-    tx.calculate_split(current_epoch, rewards::TOTAL_MINTING_EPOCHS)
+    tx.calculate_split(current_epoch, TOTAL_MINTING_EPOCHS)
         .receiver_amount
 }
 
