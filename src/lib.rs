@@ -9,11 +9,16 @@ pub mod storage;
 pub mod transaction;
 pub mod wallet;
 
+use consensus::check_vrf_win;
 use network::{P2pNetwork, P2pWireMessage};
-use rewards::{calculate_non_winner_share, get_epoch_pools, MICRO_UNIT, TOTAL_MINTING_EPOCHS};
+use rewards::{
+    calculate_non_winner_share, get_epoch_pools, MAIN_WINNER_PRIZE_MICRO, MICRO_UNIT,
+    TOTAL_MINTING_EPOCHS,
+};
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use wallet::{AfkWallet, EncryptedWalletBackup, LockDurationMonths};
 
 static MOBILE_INBOX: OnceLock<Arc<Mutex<Vec<P2pWireMessage>>>> = OnceLock::new();
@@ -68,10 +73,13 @@ pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *m
                 if block.validate().is_ok() {
                     let is_main_winner = block.main_winners.iter().any(|w| w.wallet == my_addr);
                     let reward_micro = if is_main_winner {
-                        32_000_000
+                        MAIN_WINNER_PRIZE_MICRO
                     } else {
                         let (_, non_winner_pool) = get_epoch_pools(block.epoch, 0);
-                        calculate_non_winner_share(non_winner_pool, block.active_standby_count.max(1))
+                        calculate_non_winner_share(
+                            non_winner_pool,
+                            block.active_standby_count.max(1),
+                        )
                     };
                     let amount_time = (reward_micro as f64) / (MICRO_UNIT as f64);
                     events.push(serde_json::json!({
@@ -87,6 +95,65 @@ pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *m
     }
 
     let json = serde_json::to_string(&events).unwrap_or_else(|_| "[]".into());
+    CString::new(json).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_evaluate_lazy_claims_ffi(
+    wallet_addr_ptr: *const c_char,
+    claim_count: u64,
+    streak_epochs: u64,
+    buddy_active: bool,
+    active_standby_count: u64,
+) -> *mut c_char {
+    let wallet_addr = if wallet_addr_ptr.is_null() {
+        "afk1_default"
+    } else {
+        unsafe { CStr::from_ptr(wallet_addr_ptr) }
+            .to_str()
+            .unwrap_or("afk1_default")
+    };
+
+    let now_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+
+    let effective_streak = if buddy_active {
+        streak_epochs.saturating_add(4)
+    } else {
+        streak_epochs.max(1)
+    };
+
+    // Basis-Zielwert: 20 % bei 1,0x -> 50 % Gewinnchance pro Epoche bei 2,5x Max-Streak
+    let base_target = (u64::MAX / 100) * 20;
+    let (_, non_winner_pool) = get_epoch_pools(1, 0);
+    let standby_share_micro =
+        calculate_non_winner_share(non_winner_pool, active_standby_count.max(1));
+
+    let mut total_micro: u64 = 0;
+    let mut main_wins: u64 = 0;
+    let mut standby_shares: u64 = 0;
+
+    for i in 0..claim_count {
+        let pseudo_prev_hash = format!("lazy_claim_{}_{}", now_nanos, i);
+        if check_vrf_win(&pseudo_prev_hash, wallet_addr, effective_streak, base_target).is_some() {
+            total_micro += MAIN_WINNER_PRIZE_MICRO;
+            main_wins += 1;
+        } else {
+            total_micro += standby_share_micro;
+            standby_shares += 1;
+        }
+    }
+
+    let total_time = (total_micro as f64) / (MICRO_UNIT as f64);
+    let json = serde_json::json!({
+        "total_time": total_time,
+        "main_wins": main_wins,
+        "standby_shares": standby_shares
+    })
+    .to_string();
+
     CString::new(json).unwrap().into_raw()
 }
 
@@ -237,37 +304,34 @@ pub extern "C" fn afk_p2p_send_tx_ffi(
         nonce,
         is_active_fullnode: true,
         signature: String::new(),
-    };
-    if tx.sign_with_wallet(&signer_wallet).is_err() {
-        return false;
-    }
-
-    let wire = P2pWireMessage::NewTransaction {
-        tx,
-        is_fluff: true,
-    };
-    P2pNetwork::send_to_addr(peer_addr, &wire)
+};
+if tx.sign_with_wallet(&signer_wallet).is_err() {
+return false;
 }
-
+let wire = P2pWireMessage::NewTransaction {
+tx,
+is_fluff: true,
+};
+P2pNetwork::send_to_addr(peer_addr, &wire)
+}
 #[no_mangle]
 pub extern "C" fn afk_p2p_handshake_ffi(
-    peer_addr_ptr: *const c_char,
-    wallet_addr_ptr: *const c_char,
+peer_addr_ptr: *const c_char,
+wallet_addr_ptr: *const c_char,
 ) -> bool {
-    if peer_addr_ptr.is_null() || wallet_addr_ptr.is_null() {
-        return false;
-    }
-    let peer_addr = unsafe { CStr::from_ptr(peer_addr_ptr) }.to_str().unwrap_or("");
-    let wallet_addr = unsafe { CStr::from_ptr(wallet_addr_ptr) }.to_str().unwrap_or("");
-
-    let hello = P2pWireMessage::Hello {
-        peer: network::PeerInfo {
-            peer_id: format!("FlutterUI_{}", &wallet_addr[..wallet_addr.len().min(10)]),
-            multiaddr: "127.0.0.1:9005".into(),
-            role: network::NodeRole::Smartphone,
-            protocol_version: 1,
-        },
-        current_epoch: 0,
-    };
-    P2pNetwork::send_to_addr(peer_addr, &hello)
+if peer_addr_ptr.is_null() || wallet_addr_ptr.is_null() {
+return false;
+}
+let peer_addr = unsafe { CStr::from_ptr(peer_addr_ptr) }.to_str().unwrap_or("");
+let wallet_addr = unsafe { CStr::from_ptr(wallet_addr_ptr) }.to_str().unwrap_or("");
+let hello = P2pWireMessage::Hello {
+peer: network::PeerInfo {
+peer_id: format!("FlutterUI_{}", &wallet_addr[..wallet_addr.len().min(10)]),
+multiaddr: "127.0.0.1:9005".into(),
+role: network::NodeRole::Smartphone,
+protocol_version: 1,
+},
+current_epoch: 0,
+};
+P2pNetwork::send_to_addr(peer_addr, &hello)
 }

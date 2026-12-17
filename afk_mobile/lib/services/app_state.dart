@@ -3,36 +3,32 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'node_bridge.dart';
-
 class TxRecord {
-  final String type;
-  final String title;
-  final String subtitle;
-  final double amount;
-  final bool isIncoming;
-  final String timestamp;
-
-  TxRecord({
-    required this.type,
-    required this.title,
-    required this.subtitle,
-    required this.amount,
-    required this.isIncoming,
-    required this.timestamp,
-  });
-
-  Map<String, dynamic> toJson() => {
-        'type': type,
-        'title': title,
-        'subtitle': subtitle,
-        'amount': amount,
-        'isIncoming': isIncoming,
-        'timestamp': timestamp,
-      };
-
-  factory TxRecord.fromJson(Map<String, dynamic> json) => TxRecord(
-        type: (json['type'] as String?) ?? 'send',
-        title: (json['title'] as String?) ?? 'Transaktion',
+final String type;
+final String title;
+final String subtitle;
+final double amount;
+final bool isIncoming;
+final String timestamp;
+TxRecord({
+required this.type,
+required this.title,
+required this.subtitle,
+required this.amount,
+required this.isIncoming,
+required this.timestamp,
+});
+Map<String, dynamic> toJson() => {
+'type': type,
+'title': title,
+'subtitle': subtitle,
+'amount': amount,
+'isIncoming': isIncoming,
+'timestamp': timestamp,
+};
+factory TxRecord.fromJson(Map<String, dynamic> json) => TxRecord(
+type: (json['type'] as String?) ?? 'send',
+title: (json['title'] as String?) ?? 'Transaktion',
 subtitle: (json['subtitle'] as String?) ?? '',
 amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
 isIncoming: (json['isIncoming'] as bool?) ?? false,
@@ -62,7 +58,7 @@ AfkAppState({required this.walletAddress, this.bridge}) {
 _load();
 if (bridge != null) {
 listenerActive = bridge!.startMobileListener(port: 9005);
-_p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+_p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
 _checkIncomingTransactions();
 });
 }
@@ -73,13 +69,13 @@ _countdownTimer?.cancel();
 _p2pPollTimer?.cancel();
 super.dispose();
 }
-File stateFile() {
+File _stateFile() {
 final suffix = walletAddress.length >= 12
 ? walletAddress.substring(0, 12)
 : walletAddress;
 final home = Platform.environment['HOME'];
 if (home != null && Directory(home).existsSync()) {
-return File('$home/.afk_state$suffix.json');
+return File('$home/.afk_state_$suffix.json');
 }
 return File('${Directory.systemTemp.path}/afk_state_$suffix.json');
 }
@@ -144,7 +140,7 @@ isPauseTimerRunning = false;
 notifyListeners();
 } else {
 isPauseTimerRunning = true;
-_countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+_countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
 if (remainingEpochSeconds > 1) {
 remainingEpochSeconds -= 1;
 notifyListeners();
@@ -164,7 +160,7 @@ notifyListeners();
 }
 void _load() {
 try {
-final file = stateFile();
+final file = _stateFile();
 if (!file.existsSync()) return;
 final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 liquidTime = (data['liquidTime'] as num?)?.toDouble() ?? 100.0;
@@ -182,7 +178,9 @@ history = rawList
 .map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
 .toList();
 }
-} catch (_) {}
+} catch (e) {
+return;
+}
 }
 void _save() {
 try {
@@ -198,8 +196,10 @@ final data = {
 'buddySessionActive': buddySessionActive,
 'history': history.map((e) => e.toJson()).toList(),
 };
-stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
-} catch (_) {}
+_stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
+} catch (e) {
+return;
+}
 }
 void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
 liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
@@ -248,7 +248,21 @@ notifyListeners();
 void claimLazyEpochs() {
 if (unspentLazyClaims <= 0) return;
 final claimedEpochs = unspentLazyClaims;
-final reward = claimedEpochs * 0.32;
+final eval = bridge != null
+? bridge!.evaluateLazyClaims(
+walletAddress: walletAddress,
+claimCount: claimedEpochs,
+streakEpochs: offlineEpochs,
+buddyActive: buddySessionActive,
+)
+: {
+'total_time': claimedEpochs * 0.16,
+'main_wins': claimedEpochs ~/ 2,
+'standby_shares': claimedEpochs - (claimedEpochs ~/ 2),
+};
+final reward = (eval['total_time'] as num?)?.toDouble() ?? 0.0;
+final mainWins = (eval['main_wins'] as num?)?.toInt() ?? 0;
+final standbyShares = (eval['standby_shares'] as num?)?.toInt() ?? 0;
 totalOfflineEpochs += claimedEpochs;
 totalTimeEarned += reward;
 liquidTime += reward;
@@ -257,8 +271,8 @@ history.insert(
 0,
 TxRecord(
 type: 'claim',
-title: 'Standby-Belohnung (Lazy-Claim)',
-subtitle: '$claimedEpochs Offline-Epochen (${claimedEpochs * 15} Min.)',
+title: 'VRF-Lazy-Claim ($claimedEpochs Epochen)',
+subtitle: '$mainWins× Hauptgewinn (0,32) | $standbyShares× Standby-Anteil',
 amount: reward,
 isIncoming: true,
 timestamp: _nowFormatted(),

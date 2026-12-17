@@ -12,6 +12,11 @@ typedef _OneArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
 typedef _TwoArgStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _TwoArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
+typedef _EvalLazyNative = ffi.Pointer<Utf8> Function(
+    ffi.Pointer<Utf8>, ffi.Uint64, ffi.Uint64, ffi.Bool, ffi.Uint64);
+typedef _EvalLazyDart = ffi.Pointer<Utf8> Function(
+    ffi.Pointer<Utf8>, int, int, bool, int);
+
 typedef _StartListenerNative = ffi.Bool Function(ffi.Uint16);
 typedef _StartListenerDart = bool Function(int);
 
@@ -36,6 +41,7 @@ class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
   late final _StartListenerDart? _startListener;
   late final _OneArgStrDart? _pollIncoming;
+  late final _EvalLazyDart? _evalLazyClaims;
   late final _GenStrDart? _genAddr;
   late final _GenStrDart? _genMnemonic;
   late final _OneArgStrDart? _addrFromMnemonic;
@@ -70,6 +76,9 @@ class AfkNodeBridge {
         _pollIncoming = _lib
             .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_poll_incoming_tx_ffi')
             .asFunction();
+        _evalLazyClaims = _lib
+            .lookup<ffi.NativeFunction<_EvalLazyNative>>('afk_evaluate_lazy_claims_ffi')
+            .asFunction();
         _genAddr = _lib
             .lookup<ffi.NativeFunction<_GenStrNative>>('afk_generate_wallet_address_ffi')
             .asFunction();
@@ -102,7 +111,7 @@ class AfkNodeBridge {
             .asFunction();
         rustCoreConnected = true;
       }
-    } catch (_) {
+    } catch (e) {
       _lib = null;
       rustCoreConnected = false;
     }
@@ -123,6 +132,39 @@ class AfkNodeBridge {
     if (raw.isEmpty || raw == '[]') return [];
     final list = jsonDecode(raw) as List<dynamic>;
     return list.cast<Map<String, dynamic>>();
+  }
+
+  Map<String, dynamic> evaluateLazyClaims({
+    required String walletAddress,
+    required int claimCount,
+    required int streakEpochs,
+    required bool buddyActive,
+    int activeStandbyCount = 1000,
+  }) {
+    if (_evalLazyClaims != null && _freeStr != null) {
+      final wPtr = walletAddress.toNativeUtf8();
+      final resPtr = _evalLazyClaims(
+        wPtr,
+        claimCount,
+        streakEpochs,
+        buddyActive,
+        activeStandbyCount,
+      );
+      final raw = resPtr.toDartString();
+      calloc.free(wPtr);
+      _freeStr(resPtr);
+      if (raw.isNotEmpty) {
+        return jsonDecode(raw) as Map<String, dynamic>;
+      }
+    }
+    final wins = claimCount ~/ 3;
+    final shares = claimCount - wins;
+    final total = (wins * 0.32) + (shares * (10.24 / activeStandbyCount));
+    return {
+      'total_time': total,
+      'main_wins': wins,
+      'standby_shares': shares,
+    };
   }
 
   String generateRustWalletAddress() {
@@ -208,7 +250,9 @@ class AfkNodeBridge {
           };
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      return null;
+    }
     return null;
   }
 
@@ -234,29 +278,28 @@ class AfkNodeBridge {
     required double amountTime,
     required int nonce,
   }) {
-    if (_p2pSendTx == null) return false;
-    final pAddr = peerAddr.toNativeUtf8();
-    final mPtr = mnemonic.toNativeUtf8();
-    final rAddr = receiver.toNativeUtf8();
-    final amountMicro = (amountTime * 100000000).round();
-    final ok = _p2pSendTx(pAddr, mPtr, rAddr, amountMicro, nonce);
-    calloc.free(pAddr);
-    calloc.free(mPtr);
-    calloc.free(rAddr);
-    return ok;
-  }
-
-  Map<String, double> previewTransferFees(double amountTime) {
-    final amountMicro = (amountTime * 100000000).round();
-    final receiverMicro = _calcRecv != null
-        ? _calcRecv(amountMicro, 1, true)
-        : (amountMicro * 9990) ~/ 10000;
-    final receiver = receiverMicro / 100000000.0;
-    return {
-      'receiver': receiver,
-      'creator': amountTime * 0.0005,
-      'dailyBonus': amountTime * 0.0001,
-      'monthlyBonus': amountTime * 0.0004,
-    };
-  }
+  if (_p2pSendTx == null) return false;
+final pAddr = peerAddr.toNativeUtf8();
+final mPtr = mnemonic.toNativeUtf8();
+final rAddr = receiver.toNativeUtf8();
+final amountMicro = (amountTime * 100000000).round();
+final ok = _p2pSendTx(pAddr, mPtr, rAddr, amountMicro, nonce);
+calloc.free(pAddr);
+calloc.free(mPtr);
+calloc.free(rAddr);
+return ok;
+}
+Map<String, double> previewTransferFees(double amountTime) {
+final amountMicro = (amountTime * 100000000).round();
+final receiverMicro = _calcRecv != null
+? _calcRecv(amountMicro, 1, true)
+: (amountMicro * 9990) ~/ 10000;
+final receiver = receiverMicro / 100000000.0;
+return {
+'receiver': receiver,
+'creator': amountTime * 0.0005,
+'dailyBonus': amountTime * 0.0001,
+'monthlyBonus': amountTime * 0.0004,
+};
+}
 }

@@ -250,7 +250,7 @@ fn main() {
                     }
                 }
             }
-            "2" => {
+            "2" => { process_inbox(&inbox, &mut net, &mut state, &mut store, &wallet_file);
                 let ep_str = read_input("Offline-Epochen (1=1,0x | 4=1,5x | 8=2,0x | 16=2,5x, Standard 16): ");
                 let offline_epochs: u64 = ep_str.parse::<u64>().unwrap_or(16).max(1);
                 let mult = streak_multiplier_num(offline_epochs) as f64 / 2.0;
@@ -304,7 +304,7 @@ println!(
 block.epoch, sent_peers
 );
 }
-"3" => {
+"3" => { process_inbox(&inbox, &mut net, &mut state, &mut store, &wallet_file);
 let target_wallet = read_input("\nEmpfänger-Wallet-Adresse (leer lassen für Zufalls-Stealth): ");
 let receiver = if target_wallet.is_empty() {
 let r = AfkWallet::generate();
