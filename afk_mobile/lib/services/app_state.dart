@@ -3,251 +3,327 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'node_bridge.dart';
+
 class VaultItem {
-final String id;
-final double amount;
-final int months;
-final int epochs;
-final String unlockDate;
-VaultItem({
-required this.id,
-required this.amount,
-required this.months,
-required this.epochs,
-required this.unlockDate,
-});
-Map<String, dynamic> toJson() => {
-'id': id,
-'amount': amount,
-'months': months,
-'epochs': epochs,
-'unlockDate': unlockDate,
-};
-factory VaultItem.fromJson(Map<String, dynamic> json) => VaultItem(
-id: (json['id'] as String?) ?? 'Tresor',
-amount: (json['amount'] as num?)?.toDouble() ?? 10.0,
-months: (json['months'] as num?)?.toInt() ?? 6,
-epochs: (json['epochs'] as num?)?.toInt() ?? 17280,
-unlockDate: (json['unlockDate'] as String?) ?? '',
-);
+  final String id;
+  final double amount;
+  final int months;
+  final int epochs;
+  final String unlockDate;
+
+  VaultItem({
+    required this.id,
+    required this.amount,
+    required this.months,
+    required this.epochs,
+    required this.unlockDate,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'amount': amount,
+        'months': months,
+        'epochs': epochs,
+        'unlockDate': unlockDate,
+      };
+
+  factory VaultItem.fromJson(Map<String, dynamic> json) => VaultItem(
+        id: (json['id'] as String?) ?? 'Tresor',
+        amount: (json['amount'] as num?)?.toDouble() ?? 10.0,
+        months: (json['months'] as num?)?.toInt() ?? 6,
+        epochs: (json['epochs'] as num?)?.toInt() ?? 17280,
+        unlockDate: (json['unlockDate'] as String?) ?? '',
+      );
 }
+
 class TxRecord {
-final String type;
-final String title;
-final String subtitle;
-final double amount;
-final bool isIncoming;
-final String timestamp;
-TxRecord({
-required this.type,
-required this.title,
-required this.subtitle,
-required this.amount,
-required this.isIncoming,
-required this.timestamp,
-});
-Map<String, dynamic> toJson() => {
-'type': type,
-'title': title,
-'subtitle': subtitle,
-'amount': amount,
-'isIncoming': isIncoming,
-'timestamp': timestamp,
-};
-factory TxRecord.fromJson(Map<String, dynamic> json) => TxRecord(
-type: (json['type'] as String?) ?? 'send',
-title: (json['title'] as String?) ?? 'Transaktion',
-subtitle: (json['subtitle'] as String?) ?? '',
-amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
-isIncoming: (json['isIncoming'] as bool?) ?? false,
-timestamp: (json['timestamp'] as String?) ?? '',
-);
+  final String type;
+  final String title;
+  final String subtitle;
+  final double amount;
+  final bool isIncoming;
+  final String timestamp;
+
+  TxRecord({
+    required this.type,
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.isIncoming,
+    required this.timestamp,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'type': type,
+        'title': title,
+        'subtitle': subtitle,
+        'amount': amount,
+        'isIncoming': isIncoming,
+        'timestamp': timestamp,
+      };
+
+  factory TxRecord.fromJson(Map<String, dynamic> json) => TxRecord(
+        type: (json['type'] as String?) ?? 'send',
+        title: (json['title'] as String?) ?? 'Transaktion',
+        subtitle: (json['subtitle'] as String?) ?? '',
+        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+        isIncoming: (json['isIncoming'] as bool?) ?? false,
+        timestamp: (json['timestamp'] as String?) ?? '',
+      );
 }
+
 class AfkAppState extends ChangeNotifier {
-final String walletAddress;
-final AfkNodeBridge? bridge;
-double liquidTime = 100.0;
-double lockedTime = 0.0;
-int activeVaults = 0;
-int nonce = 1;
-int offlineEpochs = 16;
-int totalOfflineEpochs = 118;
-double totalTimeEarned = 100.0;
-int unspentLazyClaims = 14;
-bool buddySessionActive = true;
-List history = [];
-List vaults = [];
-static const int epochDurationSec = 15 * 60;
-int remainingEpochSeconds = epochDurationSec;
-bool isPauseTimerRunning = false;
-bool listenerActive = false;
-Timer? _countdownTimer;
-Timer? _p2pPollTimer;
-AfkAppState({required this.walletAddress, this.bridge}) {
-_load();
-if (bridge != null) {
-listenerActive = bridge!.startMobileListener(port: 9005);
-_p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
-_checkIncomingTransactions();
-});
-}
-}
-@override
-void dispose() {
-_countdownTimer?.cancel();
-_p2pPollTimer?.cancel();
-super.dispose();
-}
-File _stateFile() {
-final suffix = walletAddress.length >= 12
-? walletAddress.substring(0, 12)
-: walletAddress;
-final home = Platform.environment['HOME'];
-if (home != null && Directory(home).existsSync()) {
-return File('$home/.afk_state_$suffix.json');
-}
-return File('${Directory.systemTemp.path}/afk_state_$suffix.json');
-}
-String _nowFormatted() {
-final now = DateTime.now();
-final d = now.day.toString().padLeft(2, '0');
-final m = now.month.toString().padLeft(2, '0');
-final h = now.hour.toString().padLeft(2, '0');
-final min = now.minute.toString().padLeft(2, '0');
-return '$d.$m.${now.year} $h:$min';
-}
-String _unlockDateFormatted(int months) {
-final future = DateTime.now().add(Duration(days: months * 30));
-final d = future.day.toString().padLeft(2, '0');
-final m = future.month.toString().padLeft(2, '0');
-return '$d.$m.${future.year}';
-}
-void _checkIncomingTransactions() {
-if (bridge == null) return;
-final incomingList = bridge!.pollIncomingTransactions(walletAddress);
-if (incomingList.isEmpty) return;
-for (final item in incomingList) {
-final kind = (item['kind'] as String?) ?? 'tx';
-final amount = (item['amount_time'] as num?)?.toDouble() ?? 0.0;
-final sender = (item['sender'] as String?) ?? 'Unbekannt';
-if (amount <= 0) continue;
-liquidTime += amount;
-if (kind == 'block_win' || kind == 'block_share') {
-totalTimeEarned += amount;
-totalOfflineEpochs += 1;
-history.insert(
-0,
-TxRecord(
-type: 'claim',
-title: kind == 'block_win'
-? 'VRF-Hauptgewinn (Block-Sync)'
-: 'Epochen-Anteil (Block-Sync)',
-subtitle: 'P2P-Block: $sender',
-amount: amount,
-isIncoming: true,
-timestamp: _nowFormatted(),
-),
-);
-} else {
-final shortSender = sender.length > 16
-? '${sender.substring(0, 12)}...${sender.substring(sender.length - 4)}'
-: sender;
-history.insert(
-0,
-TxRecord(
-type: 'receive',
-title: 'P2P-Zahlungseingang',
-subtitle: 'Von: $shortSender',
-amount: amount,
-isIncoming: true,
-timestamp: _nowFormatted(),
-),
-);
-}
-}
-_save();
-notifyListeners();
-}
-void togglePauseTimer() {
-if (isPauseTimerRunning) {
-_countdownTimer?.cancel();
-isPauseTimerRunning = false;
-notifyListeners();
-} else {
-isPauseTimerRunning = true;
-_countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
-if (remainingEpochSeconds > 1) {
-remainingEpochSeconds -= 1;
-notifyListeners();
-} else {
-completeEpochNow();
-}
-});
-notifyListeners();
-}
-}
-void completeEpochNow() {
-remainingEpochSeconds = epochDurationSec;
-offlineEpochs += 1;
-unspentLazyClaims += 1;
-_save();
-notifyListeners();
-}
-void _load() {
-try {
-final file = _stateFile();
-if (!file.existsSync()) return;
-final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
-liquidTime = (data['liquidTime'] as num?)?.toDouble() ?? 100.0;
-lockedTime = (data['lockedTime'] as num?)?.toDouble() ?? 0.0;
-activeVaults = (data['activeVaults'] as num?)?.toInt() ?? 0;
-nonce = (data['nonce'] as num?)?.toInt() ?? 1;
-offlineEpochs = (data['offlineEpochs'] as num?)?.toInt() ?? 16;
-totalOfflineEpochs = (data['totalOfflineEpochs'] as num?)?.toInt() ?? 118;
-totalTimeEarned = (data['totalTimeEarned'] as num?)?.toDouble() ?? 100.0;
-unspentLazyClaims = (data['unspentLazyClaims'] as num?)?.toInt() ?? 14;
-buddySessionActive = (data['buddySessionActive'] as bool?) ?? true;
-final rawList = data['history'] as List?;
-if (rawList != null) {
-history = rawList
-.map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
-.toList();
-}
-final rawVaults = data['vaults'] as List?;
-if (rawVaults != null) {
-vaults = rawVaults
-.map((e) => VaultItem.fromJson(e as Map<String, dynamic>))
-.toList();
-}
-} catch (e) {
-return;
-}
-}
-void _save() {
-try {
-final data = {
-'liquidTime': liquidTime,
-'lockedTime': lockedTime,
-'activeVaults': activeVaults,
-'nonce': nonce,
-'offlineEpochs': offlineEpochs,
-'totalOfflineEpochs': totalOfflineEpochs,
-'totalTimeEarned': totalTimeEarned,
-'unspentLazyClaims': unspentLazyClaims,
-'buddySessionActive': buddySessionActive,
-'history': history.map((e) => e.toJson()).toList(),
-'vaults': vaults.map((e) => e.toJson()).toList(),
-};
-_stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
-} catch (e) {
-return;
-}
-}
-void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
-liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
-nonce += 1;
-final shortAddr = receiver.length > 16
-? '${receiver.substring(0, 12)}...${receiver.substring(receiver.length - 4)}'
+  final String walletAddress;
+  final AfkNodeBridge? bridge;
+
+  double liquidTime = 100.0;
+  double lockedTime = 0.0;
+  int activeVaults = 0;
+  int nonce = 1;
+
+  int offlineEpochs = 16;
+  int totalOfflineEpochs = 118;
+  double totalTimeEarned = 100.0;
+  int unspentLazyClaims = 14;
+  bool buddySessionActive = true;
+
+  int todayOfflineEpochs = 6;
+  int qualifiedDaysThisMonth = 18;
+  int streakShields = 1;
+  double pool24hEstimate = 14.25;
+  double pool30dEstimate = 168.40;
+
+  List<TxRecord> history = [];
+  List<VaultItem> vaults = [];
+
+  static const int epochDurationSec = 15 * 60;
+  int remainingEpochSeconds = epochDurationSec;
+  bool isPauseTimerRunning = false;
+  bool listenerActive = false;
+
+  Timer? _countdownTimer;
+  Timer? _p2pPollTimer;
+
+  AfkAppState({required this.walletAddress, this.bridge}) {
+    _load();
+    if (bridge != null) {
+      listenerActive = bridge!.startMobileListener(port: 9005);
+      _p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
+        _checkIncomingTransactions();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    _p2pPollTimer?.cancel();
+    super.dispose();
+  }
+
+  String get userRankTitle {
+    final hours = (totalOfflineEpochs * 15) ~/ 60;
+    if (hours >= 100) return 'Zeit-Meister';
+    if (hours >= 40) return 'Offline-Profi';
+    if (hours >= 15) return 'Fokus-Entdecker';
+    return 'Bildschirm-Starter';
+  }
+
+  String get nextRankHint {
+    final hours = (totalOfflineEpochs * 15) ~/ 60;
+    if (hours >= 100) return 'Maximaler Rang erreicht!';
+    if (hours >= 40) return 'Noch ${100 - hours} Std. bis Zeit-Meister';
+    if (hours >= 15) return 'Noch ${40 - hours} Std. bis Offline-Profi';
+    return 'Noch ${15 - hours} Std. bis Fokus-Entdecker';
+  }
+
+  File _stateFile() {
+    final suffix = walletAddress.length >= 12
+        ? walletAddress.substring(0, 12)
+        : walletAddress;
+    final home = Platform.environment['HOME'];
+    if (home != null && Directory(home).existsSync()) {
+      return File('$home/.afk_state_$suffix.json');
+    }
+    return File('${Directory.systemTemp.path}/afk_state_$suffix.json');
+  }
+
+  String _nowFormatted() {
+    final now = DateTime.now();
+    final d = now.day.toString().padLeft(2, '0');
+    final m = now.month.toString().padLeft(2, '0');
+    final h = now.hour.toString().padLeft(2, '0');
+    final min = now.minute.toString().padLeft(2, '0');
+    return '$d.$m.${now.year} $h:$min';
+  }
+
+  String _unlockDateFormatted(int months) {
+    final future = DateTime.now().add(Duration(days: months * 30));
+    final d = future.day.toString().padLeft(2, '0');
+    final m = future.month.toString().padLeft(2, '0');
+    return '$d.$m.${future.year}';
+  }
+
+  void _checkIncomingTransactions() {
+    if (bridge == null) return;
+    final incomingList = bridge!.pollIncomingTransactions(walletAddress);
+    if (incomingList.isEmpty) return;
+
+    for (final item in incomingList) {
+      final kind = (item['kind'] as String?) ?? 'tx';
+      final amount = (item['amount_time'] as num?)?.toDouble() ?? 0.0;
+      final sender = (item['sender'] as String?) ?? 'Unbekannt';
+      if (amount <= 0) continue;
+
+      liquidTime += amount;
+
+      if (kind == 'block_win' || kind == 'block_share') {
+        totalTimeEarned += amount;
+        totalOfflineEpochs += 1;
+        history.insert(
+          0,
+          TxRecord(
+            type: 'claim',
+            title: kind == 'block_win'
+                ? 'VRF-Hauptgewinn (Block-Sync)'
+                : 'Epochen-Anteil (Block-Sync)',
+            subtitle: 'P2P-Block: $sender',
+            amount: amount,
+            isIncoming: true,
+            timestamp: _nowFormatted(),
+          ),
+        );
+      } else {
+        final shortSender = sender.length > 16
+            ? '${sender.substring(0, 12)}...${sender.substring(sender.length - 4)}'
+            : sender;
+        history.insert(
+          0,
+          TxRecord(
+            type: 'receive',
+            title: 'P2P-Zahlungseingang',
+            subtitle: 'Von: $shortSender',
+            amount: amount,
+            isIncoming: true,
+            timestamp: _nowFormatted(),
+          ),
+        );
+      }
+    }
+    _save();
+    notifyListeners();
+  }
+
+  void togglePauseTimer() {
+    if (isPauseTimerRunning) {
+      _countdownTimer?.cancel();
+      isPauseTimerRunning = false;
+      notifyListeners();
+    } else {
+      isPauseTimerRunning = true;
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+        if (remainingEpochSeconds > 1) {
+          remainingEpochSeconds -= 1;
+          notifyListeners();
+        } else {
+          completeEpochNow();
+        }
+      });
+      notifyListeners();
+    }
+  }
+
+  void completeEpochNow() {
+    remainingEpochSeconds = epochDurationSec;
+    offlineEpochs += 1;
+    unspentLazyClaims += 1;
+    todayOfflineEpochs += 1;
+
+    if (todayOfflineEpochs == 8 && qualifiedDaysThisMonth < 30) {
+      qualifiedDaysThisMonth += 1;
+      if (qualifiedDaysThisMonth % 7 == 0) {
+        streakShields += 1;
+      }
+    }
+    _save();
+    notifyListeners();
+  }
+
+  void useStreakShield() {
+    if (streakShields <= 0) return;
+    streakShields -= 1;
+    _save();
+    notifyListeners();
+  }
+
+  void _load() {
+    try {
+      final file = _stateFile();
+      if (!file.existsSync()) return;
+      final data = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+      liquidTime = (data['liquidTime'] as num?)?.toDouble() ?? 100.0;
+      lockedTime = (data['lockedTime'] as num?)?.toDouble() ?? 0.0;
+      activeVaults = (data['activeVaults'] as num?)?.toInt() ?? 0;
+      nonce = (data['nonce'] as num?)?.toInt() ?? 1;
+      offlineEpochs = (data['offlineEpochs'] as num?)?.toInt() ?? 16;
+      totalOfflineEpochs = (data['totalOfflineEpochs'] as num?)?.toInt() ?? 118;
+      totalTimeEarned = (data['totalTimeEarned'] as num?)?.toDouble() ?? 100.0;
+      unspentLazyClaims = (data['unspentLazyClaims'] as num?)?.toInt() ?? 14;
+      buddySessionActive = (data['buddySessionActive'] as bool?) ?? true;
+      todayOfflineEpochs = (data['todayOfflineEpochs'] as num?)?.toInt() ?? 6;
+      qualifiedDaysThisMonth = (data['qualifiedDaysThisMonth'] as num?)?.toInt() ?? 18;
+      streakShields = (data['streakShields'] as num?)?.toInt() ?? 1;
+
+      final rawList = data['history'] as List<dynamic>?;
+      if (rawList != null) {
+        history = rawList
+            .map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+
+      final rawVaults = data['vaults'] as List<dynamic>?;
+      if (rawVaults != null) {
+        vaults = rawVaults
+            .map((e) => VaultItem.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
+    } catch (e) {
+      return;
+    }
+  }
+
+  void _save() {
+    try {
+      final data = {
+        'liquidTime': liquidTime,
+        'lockedTime': lockedTime,
+        'activeVaults': activeVaults,
+        'nonce': nonce,
+        'offlineEpochs': offlineEpochs,
+        'totalOfflineEpochs': totalOfflineEpochs,
+        'totalTimeEarned': totalTimeEarned,
+        'unspentLazyClaims': unspentLazyClaims,
+        'buddySessionActive': buddySessionActive,
+        'todayOfflineEpochs': todayOfflineEpochs,
+        'qualifiedDaysThisMonth': qualifiedDaysThisMonth,
+        'streakShields': streakShields,
+        'history': history.map((e) => e.toJson()).toList(),
+        'vaults': vaults.map((e) => e.toJson()).toList(),
+      };
+      _stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
+    } catch (e) {
+      return;
+    }
+  }
+
+  void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
+    liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
+    nonce += 1;
+    pool24hEstimate += amount * 0.0001;
+    pool30dEstimate += amount * 0.0004;
+
+    final shortAddr = receiver.length > 16
+        ? '${receiver.substring(0, 12)}...${receiver.substring(receiver.length - 4)}'
 : receiver;
 history.insert(
 0,

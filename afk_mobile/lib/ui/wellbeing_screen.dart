@@ -36,7 +36,7 @@ return '$m:$s';
 Widget build(BuildContext context) {
 return ListenableBuilder(
 listenable: appState,
-builder: (context, _) {
+builder: (context, child) {
 final offlineEpochs = appState.offlineEpochs;
 final totalOfflineEpochs = appState.totalOfflineEpochs;
 final totalTimeEarned = appState.totalTimeEarned;
@@ -46,6 +46,10 @@ final activeVaults = appState.activeVaults;
 final remainingSec = appState.remainingEpochSeconds;
 final isRunning = appState.isPauseTimerRunning;
 final progress = 1.0 - (remainingSec / AfkAppState.epochDurationSec);
+final todayEpochs = appState.todayOfflineEpochs;
+final dayProgress = (todayEpochs / 8.0).clamp(0.0, 1.0);
+final monthDays = appState.qualifiedDaysThisMonth;
+final monthProgress = (monthDays / 20.0).clamp(0.0, 1.0);
 final totalHours = (totalOfflineEpochs * 15) ~/ 60;
 final achievements = [
 (
@@ -83,6 +87,25 @@ final unlockedCount = achievements.where((a) => a.unlocked).length;
 return ListView(
 padding: const EdgeInsets.all(16),
 children: [
+Card(
+color: Colors.teal.withValues(alpha: 0.14),
+child: ListTile(
+leading: const CircleAvatar(
+backgroundColor: Colors.teal,
+child: Icon(Icons.military_tech, color: Colors.white),
+),
+title: Text(
+'Rang: ${appState.userRankTitle}',
+style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+),
+subtitle: Text(appState.nextRankHint, style: const TextStyle(fontSize: 12)),
+trailing: Chip(
+avatar: const Icon(Icons.shield, size: 16, color: Colors.amber),
+label: Text('${appState.streakShields} Schild'),
+),
+),
+),
+const SizedBox(height: 12),
 Card(
 elevation: 2,
 child: Padding(
@@ -133,6 +156,55 @@ label: const Text('+15m Test'),
 ),
 ],
 ),
+],
+),
+),
+),
+const SizedBox(height: 12),
+Card(
+child: Padding(
+padding: const EdgeInsets.all(16),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+const Text(
+'Bonus-Pool-Jackpots (24h & 30 Tage)',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+const SizedBox(height: 12),
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+Text('24h-Pool (${appState.pool24hEstimate.toStringAsFixed(2)} TIME)'),
+Text(
+todayEpochs >= 8 ? 'Qualifiziert!' : '${todayEpochs}/8 Epochen (2 Std.)',
+style: TextStyle(
+fontSize: 12,
+fontWeight: FontWeight.bold,
+color: todayEpochs >= 8 ? Colors.tealAccent : Colors.amber,
+),
+),
+],
+),
+const SizedBox(height: 6),
+LinearProgressIndicator(value: dayProgress, color: Colors.tealAccent),
+const SizedBox(height: 14),
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+Text('30d-Pool (${appState.pool30dEstimate.toStringAsFixed(2)} TIME)'),
+Text(
+monthDays >= 20 ? 'Qualifiziert!' : '$monthDays/20 Tage aktiv',
+style: TextStyle(
+fontSize: 12,
+fontWeight: FontWeight.bold,
+color: monthDays >= 20 ? Colors.tealAccent : Colors.amber,
+),
+),
+],
+),
+const SizedBox(height: 6),
+LinearProgressIndicator(value: monthProgress, color: Colors.amber),
 ],
 ),
 ),
