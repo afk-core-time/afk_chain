@@ -1,12 +1,16 @@
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
 import 'package:ffi/ffi.dart';
 
-typedef _EvalTierNative = ffi.Uint8 Function(ffi.Uint32, ffi.Uint32, ffi.Uint32);
-typedef _EvalTierDart = int Function(int, int, int);
+typedef _GenStrNative = ffi.Pointer<Utf8> Function();
+typedef _GenStrDart = ffi.Pointer<Utf8> Function();
 
-typedef _GenAddrNative = ffi.Pointer<Utf8> Function();
-typedef _GenAddrDart = ffi.Pointer<Utf8> Function();
+typedef _OneArgStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
+typedef _OneArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
+
+typedef _TwoArgStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
+typedef _TwoArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 typedef _FreeStrNative = ffi.Void Function(ffi.Pointer<Utf8>);
 typedef _FreeStrDart = void Function(ffi.Pointer<Utf8>);
@@ -27,8 +31,11 @@ typedef _P2pHandshakeDart = bool Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
-  late final _EvalTierDart? _evalTier;
-  late final _GenAddrDart? _genAddr;
+  late final _GenStrDart? _genAddr;
+  late final _GenStrDart? _genMnemonic;
+  late final _OneArgStrDart? _addrFromMnemonic;
+  late final _TwoArgStrDart? _encryptWallet;
+  late final _TwoArgStrDart? _decryptWallet;
   late final _FreeStrDart? _freeStr;
   late final _CalcRecvDart? _calcRecv;
   late final _VaultEpochsDart? _vaultEpochs;
@@ -52,25 +59,34 @@ class AfkNodeBridge {
       }
 
       if (_lib != null) {
-        _evalTier = _lib!
-            .lookup<ffi.NativeFunction<_EvalTierNative>>('afk_evaluate_tier_ffi')
+        _genAddr = _lib
+            .lookup<ffi.NativeFunction<_GenStrNative>>('afk_generate_wallet_address_ffi')
             .asFunction();
-        _genAddr = _lib!
-            .lookup<ffi.NativeFunction<_GenAddrNative>>('afk_generate_wallet_address_ffi')
+        _genMnemonic = _lib
+            .lookup<ffi.NativeFunction<_GenStrNative>>('afk_generate_mnemonic_ffi')
             .asFunction();
-        _freeStr = _lib!
+        _addrFromMnemonic = _lib
+            .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_address_from_mnemonic_ffi')
+            .asFunction();
+        _encryptWallet = _lib
+            .lookup<ffi.NativeFunction<_TwoArgStrNative>>('afk_encrypt_wallet_ffi')
+            .asFunction();
+        _decryptWallet = _lib
+            .lookup<ffi.NativeFunction<_TwoArgStrNative>>('afk_decrypt_wallet_ffi')
+            .asFunction();
+        _freeStr = _lib
             .lookup<ffi.NativeFunction<_FreeStrNative>>('afk_free_string_ffi')
             .asFunction();
-        _calcRecv = _lib!
+        _calcRecv = _lib
             .lookup<ffi.NativeFunction<_CalcRecvNative>>('afk_calc_receiver_micro_ffi')
             .asFunction();
-        _vaultEpochs = _lib!
+        _vaultEpochs = _lib
             .lookup<ffi.NativeFunction<_VaultEpochsNative>>('afk_vault_epochs_ffi')
             .asFunction();
-        _p2pSendTx = _lib!
+        _p2pSendTx = _lib
             .lookup<ffi.NativeFunction<_P2pSendTxNative>>('afk_p2p_send_tx_ffi')
             .asFunction();
-        _p2pHandshake = _lib!
+        _p2pHandshake = _lib
             .lookup<ffi.NativeFunction<_P2pHandshakeNative>>('afk_p2p_handshake_ffi')
             .asFunction();
         rustCoreConnected = true;
@@ -83,32 +99,101 @@ class AfkNodeBridge {
 
   String generateRustWalletAddress() {
     if (_genAddr != null && _freeStr != null) {
-      final ptr = _genAddr!();
+      final ptr = _genAddr();
       final addr = ptr.toDartString();
-      _freeStr!(ptr);
+      _freeStr(ptr);
       return addr;
     }
     return 'afk1_fallback_offline_wallet';
   }
 
-  int getVaultDurationEpochs(int months) {
-    if (_vaultEpochs != null) return _vaultEpochs!(months);
-    return months * 2880;
+  String generateBip39Mnemonic() {
+    if (_genMnemonic != null && _freeStr != null) {
+      final ptr = _genMnemonic();
+      final phrase = ptr.toDartString();
+      _freeStr(ptr);
+      if (phrase.isNotEmpty) return phrase;
+    }
+    return 'abandon ability able about above absent absorb abstract absurd abuse access accident';
   }
 
-  int evaluateChallengeTier({required int days1h, required int days2h, required int days4h}) {
-    if (_evalTier != null) return _evalTier!(days1h, days2h, days4h);
-    if (days4h >= 25) return 3;
-    if (days2h >= 20) return 2;
-    if (days1h >= 15) return 1;
-    return 0;
+  String? deriveAddressFromMnemonic(String mnemonic) {
+    if (_addrFromMnemonic != null && _freeStr != null) {
+      final mPtr = mnemonic.toNativeUtf8();
+      final resPtr = _addrFromMnemonic(mPtr);
+      final addr = resPtr.toDartString();
+      calloc.free(mPtr);
+      _freeStr(resPtr);
+      return addr.isEmpty ? null : addr;
+    }
+    final words = mnemonic.trim().split(RegExp(r'\s+'));
+    if (words.length != 12) return null;
+    return 'afk1_offline_${words.first}_${words.last}';
+  }
+
+  String? encryptWalletBackup(String mnemonic, String password) {
+    if (_encryptWallet != null && _freeStr != null) {
+      final mPtr = mnemonic.toNativeUtf8();
+      final pPtr = password.toNativeUtf8();
+      final resPtr = _encryptWallet(mPtr, pPtr);
+      final json = resPtr.toDartString();
+      calloc.free(mPtr);
+      calloc.free(pPtr);
+      _freeStr(resPtr);
+      return json.isEmpty ? null : json;
+    }
+    final addr = deriveAddressFromMnemonic(mnemonic);
+    if (addr == null || password.length < 4) return null;
+    return jsonEncode({
+      'version': 1,
+      'kdf': 'Fallback',
+      'public_address': addr,
+      'fallback_b64': base64Encode(utf8.encode('$password::$mnemonic')),
+    });
+  }
+
+  Map<String, String>? decryptWalletBackup(String backupJson, String password) {
+    if (_decryptWallet != null && _freeStr != null) {
+      final bPtr = backupJson.toNativeUtf8();
+      final pPtr = password.toNativeUtf8();
+      final resPtr = _decryptWallet(bPtr, pPtr);
+      final raw = resPtr.toDartString();
+      calloc.free(bPtr);
+      calloc.free(pPtr);
+      _freeStr(resPtr);
+      if (raw.isEmpty) return null;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return {
+        'address': decoded['address'] as String,
+        'mnemonic': decoded['mnemonic'] as String,
+      };
+    }
+    try {
+      final decoded = jsonDecode(backupJson) as Map<String, dynamic>;
+      if (decoded.containsKey('fallback_b64')) {
+        final plain = utf8.decode(base64Decode(decoded['fallback_b64'] as String));
+        if (plain.startsWith('$password::')) {
+          final phrase = plain.substring(password.length + 2);
+          return {
+            'address': decoded['public_address'] as String,
+            'mnemonic': phrase,
+          };
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  int getVaultDurationEpochs(int months) {
+    if (_vaultEpochs != null) return _vaultEpochs(months);
+    return months * 2880;
   }
 
   bool connectToPeerNode(String peerAddr, String walletAddr) {
     if (_p2pHandshake == null) return false;
     final pAddr = peerAddr.toNativeUtf8();
     final wAddr = walletAddr.toNativeUtf8();
-    final ok = _p2pHandshake!(pAddr, wAddr);
+    final ok = _p2pHandshake(pAddr, wAddr);
     calloc.free(pAddr);
     calloc.free(wAddr);
     return ok;
@@ -116,19 +201,19 @@ class AfkNodeBridge {
 
   bool sendTimeViaP2p({
     required String peerAddr,
-    required String sender,
+    required String mnemonic,
     required String receiver,
     required double amountTime,
     required int nonce,
   }) {
     if (_p2pSendTx == null) return false;
     final pAddr = peerAddr.toNativeUtf8();
-    final sAddr = sender.toNativeUtf8();
+    final mPtr = mnemonic.toNativeUtf8();
     final rAddr = receiver.toNativeUtf8();
     final amountMicro = (amountTime * 100000000).round();
-    final ok = _p2pSendTx!(pAddr, sAddr, rAddr, amountMicro, nonce);
+    final ok = _p2pSendTx(pAddr, mPtr, rAddr, amountMicro, nonce);
     calloc.free(pAddr);
-    calloc.free(sAddr);
+    calloc.free(mPtr);
     calloc.free(rAddr);
     return ok;
   }
@@ -136,7 +221,7 @@ class AfkNodeBridge {
   Map<String, double> previewTransferFees(double amountTime) {
     final amountMicro = (amountTime * 100000000).round();
     final receiverMicro = _calcRecv != null
-        ? _calcRecv!(amountMicro, 1, true)
+        ? _calcRecv(amountMicro, 1, true)
         : (amountMicro * 9990) ~/ 10000;
     final receiver = receiverMicro / 100000000.0;
     return {

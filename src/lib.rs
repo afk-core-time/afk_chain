@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 
+pub mod achievements;
 pub mod block;
 pub mod consensus;
-pub mod health_proof;
 pub mod network;
 pub mod rewards;
 pub mod storage;
@@ -12,16 +12,77 @@ pub mod wallet;
 use rewards::MICRO_UNIT;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-use wallet::{AfkWallet, LockDurationMonths};
+use wallet::{AfkWallet, EncryptedWalletBackup, LockDurationMonths};
 
-/// Erzeugt eine neue AFK-Wallet und gibt ihre öffentliche Adresse als C-String zurück
 #[no_mangle]
 pub extern "C" fn afk_generate_wallet_address_ffi() -> *mut c_char {
     let w = AfkWallet::generate();
     CString::new(w.public_address).unwrap().into_raw()
 }
 
-/// Berechnet den 0,10 % Gebühren-Split in Mikro-TIME (gibt Empfänger-Betrag zurück)
+#[no_mangle]
+pub extern "C" fn afk_generate_mnemonic_ffi() -> *mut c_char {
+    let w = AfkWallet::generate();
+    let phrase = w.mnemonic.unwrap_or_default();
+    CString::new(phrase).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_address_from_mnemonic_ffi(mnemonic_ptr: *const c_char) -> *mut c_char {
+    if mnemonic_ptr.is_null() {
+        return CString::new("").unwrap().into_raw();
+    }
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+    let addr = match AfkWallet::from_mnemonic(phrase) {
+        Ok(w) => w.public_address,
+        Err(_) => String::new(),
+    };
+    CString::new(addr).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_encrypt_wallet_ffi(
+    mnemonic_ptr: *const c_char,
+    password_ptr: *const c_char,
+) -> *mut c_char {
+    if mnemonic_ptr.is_null() || password_ptr.is_null() {
+        return CString::new("").unwrap().into_raw();
+    }
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+    let password = unsafe { CStr::from_ptr(password_ptr) }.to_str().unwrap_or("");
+    let json = match AfkWallet::encrypt_mnemonic(phrase, password) {
+        Ok(backup) => serde_json::to_string(&backup).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    CString::new(json).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_decrypt_wallet_ffi(
+    backup_json_ptr: *const c_char,
+    password_ptr: *const c_char,
+) -> *mut c_char {
+    if backup_json_ptr.is_null() || password_ptr.is_null() {
+        return CString::new("").unwrap().into_raw();
+    }
+    let json = unsafe { CStr::from_ptr(backup_json_ptr) }.to_str().unwrap_or("");
+    let password = unsafe { CStr::from_ptr(password_ptr) }.to_str().unwrap_or("");
+
+    let result = serde_json::from_str::<EncryptedWalletBackup>(json)
+        .ok()
+        .and_then(|b| AfkWallet::decrypt_mnemonic(&b, password).ok())
+        .map(|w| {
+            serde_json::json!({
+                "address": w.public_address,
+                "mnemonic": w.mnemonic.unwrap_or_default()
+            })
+            .to_string()
+        })
+        .unwrap_or_default();
+
+    CString::new(result).unwrap().into_raw()
+}
+
 #[no_mangle]
 pub extern "C" fn afk_calc_receiver_micro_ffi(
     amount_micro: u64,
@@ -30,6 +91,7 @@ pub extern "C" fn afk_calc_receiver_micro_ffi(
 ) -> u64 {
     let tx = transaction::Transaction {
         sender: String::new(),
+        sender_pubkey: String::new(),
         receiver: String::new(),
         amount_micro,
         nonce: 1,
@@ -40,7 +102,6 @@ pub extern "C" fn afk_calc_receiver_micro_ffi(
         .receiver_amount
 }
 
-/// Prüft die Time-Lock-Tresor-Laufzeit in Epochen (3, 6 oder 12 Monate)
 #[no_mangle]
 pub extern "C" fn afk_vault_epochs_ffi(months: u8) -> u64 {
     match months {
@@ -51,7 +112,6 @@ pub extern "C" fn afk_vault_epochs_ffi(months: u8) -> u64 {
     }
 }
 
-/// Gibt den C-String aus Rust sauber wieder frei
 #[no_mangle]
 pub extern "C" fn afk_free_string_ffi(ptr: *mut c_char) {
     if !ptr.is_null() {
@@ -61,7 +121,6 @@ pub extern "C" fn afk_free_string_ffi(ptr: *mut c_char) {
     }
 }
 
-/// Prüft, ob ein Stealth-Tag gültig formatiert ist
 #[no_mangle]
 pub extern "C" fn afk_validate_stealth_prefix_ffi(addr_ptr: *const c_char) -> bool {
     if addr_ptr.is_null() {
@@ -74,30 +133,38 @@ pub extern "C" fn afk_validate_stealth_prefix_ffi(addr_ptr: *const c_char) -> bo
     }
 }
 
-/// Sendet eine echte P2P-Transaktion an einen laufenden AFK-Peer (z. B. "127.0.0.1:9000")
 #[no_mangle]
 pub extern "C" fn afk_p2p_send_tx_ffi(
     peer_addr_ptr: *const c_char,
-    sender_ptr: *const c_char,
+    mnemonic_ptr: *const c_char,
     receiver_ptr: *const c_char,
     amount_micro: u64,
     nonce: u64,
 ) -> bool {
-    if peer_addr_ptr.is_null() || sender_ptr.is_null() || receiver_ptr.is_null() {
+    if peer_addr_ptr.is_null() || mnemonic_ptr.is_null() || receiver_ptr.is_null() {
         return false;
     }
     let peer_addr = unsafe { CStr::from_ptr(peer_addr_ptr) }.to_str().unwrap_or("");
-    let sender = unsafe { CStr::from_ptr(sender_ptr) }.to_str().unwrap_or("");
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
     let receiver = unsafe { CStr::from_ptr(receiver_ptr) }.to_str().unwrap_or("");
 
-    let tx = transaction::Transaction {
-        sender: sender.to_string(),
+    let signer_wallet = match AfkWallet::from_mnemonic(phrase) {
+        Ok(w) => w,
+        Err(_) => return false,
+    };
+
+    let mut tx = transaction::Transaction {
+        sender: signer_wallet.public_address.clone(),
+        sender_pubkey: signer_wallet.public_key_hex.clone(),
         receiver: receiver.to_string(),
         amount_micro,
         nonce,
         is_active_fullnode: true,
-        signature: format!("ffi_sig_{}_{}", nonce, amount_micro),
+        signature: String::new(),
     };
+    if tx.sign_with_wallet(&signer_wallet).is_err() {
+        return false;
+    }
 
     let wire = network::P2pWireMessage::NewTransaction {
         tx,
@@ -106,7 +173,6 @@ pub extern "C" fn afk_p2p_send_tx_ffi(
     network::P2pNetwork::send_to_addr(peer_addr, &wire)
 }
 
-/// Meldet die Flutter-App per P2P-Hello bei einer laufenden Desktop-Node an
 #[no_mangle]
 pub extern "C" fn afk_p2p_handshake_ffi(
     peer_addr_ptr: *const c_char,

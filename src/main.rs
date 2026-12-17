@@ -1,17 +1,17 @@
 #![allow(dead_code)]
 
+mod achievements;
 mod block;
 mod consensus;
-mod health_proof;
 mod network;
 mod rewards;
 mod storage;
 mod transaction;
 mod wallet;
 
+use achievements::evaluate_achievements;
 use block::Block;
-use consensus::{check_vrf_win, draw_validator_bonus, streak_multiplier_num, WinnerProof};
-use health_proof::{evaluate_monthly_challenge, DailyStandbyRecord};
+use consensus::{check_vrf_win, streak_multiplier_num, WinnerProof};
 use network::{NodeRole, P2pNetwork, P2pWireMessage, PeerInfo};
 use rewards::{calculate_non_winner_share, get_epoch_pools, MICRO_UNIT, TOTAL_MINTING_EPOCHS};
 use serde::{Deserialize, Serialize};
@@ -105,141 +105,174 @@ fn process_inbox(
                     current_epoch: state.current_epoch,
                 };
                 let _ = P2pNetwork::send_to_addr(&peer.multiaddr, &reply);
-net.add_discovered_peer(peer);
+                net.add_discovered_peer(peer);
+            }
+            P2pWireMessage::NewBlock { block } => {
+                if block.epoch > state.current_epoch && block.validate().is_ok() {
+                    println!(
+                        "\n[P2P SYNC] Block #{} von Peer empfangen & validiert (Hash: {}...)",
+                        block.epoch,
+                        &block.hash[..12]
+                    );
+                    state.current_epoch = block.epoch;
+                    state.last_block_hash = block.hash.clone();
+                    let _ = store.push_block(block, 90, true);
+                    state.save(wallet_file);
+                }
+            }
+            P2pWireMessage::NewTransaction { tx, is_fluff } => {
+                let fees = tx.calculate_split(state.current_epoch, TOTAL_MINTING_EPOCHS);
+                if tx.receiver == state.wallet.public_address {
+                    state.wallet.liquid_balance_micro += fees.receiver_amount;
+                    state.save(wallet_file);
+                    println!(
+                        "\n[P2P ZAHLUNGSEINGANG] +{} erhalten von {}...!",
+                        format_time(fees.receiver_amount),
+                        &tx.sender[..12]
+                    );
+                } else {
+                    println!(
+                        "\n[P2P GOSSIP] Transaktion über {} (Fluff: {}) weitergeleitet.",
+                        format_time(tx.amount_micro),
+                        is_fluff
+                    );
+                    let _ = net.route_transaction(tx, false, 0);
+                }
+            }
+        }
+    }
+    count
 }
-P2pWireMessage::NewBlock { block } => {
-if block.epoch > state.current_epoch && block.validate().is_ok() {
-println!(
-"\n[P2P SYNC] Block #{} von Peer empfangen & validiert (Hash: {}...)",
-block.epoch,
-&block.hash[..12]
-);
-state.current_epoch = block.epoch;
-state.last_block_hash = block.hash.clone();
-let _ = store.push_block(block, 90, true);
-state.save(wallet_file);
-}
-}
-P2pWireMessage::NewTransaction { tx, is_fluff } => {
-let fees = tx.calculate_split(state.current_epoch, TOTAL_MINTING_EPOCHS);
-if tx.receiver == state.wallet.public_address {
-state.wallet.liquid_balance_micro += fees.receiver_amount;
-state.save(wallet_file);
-println!(
-"\n[P2P ZAHLUNGSEINGANG] +{} erhalten von {}...!",
-format_time(fees.receiver_amount),
-&tx.sender[..12]
-);
-} else {
-println!(
-"\n[P2P GOSSIP] Transaktion über {} (Fluff: {}) weitergeleitet.",
-format_time(tx.amount_micro),
-is_fluff
-);
-let _ = net.route_transaction(tx, false, 0);
-}
-}
-}
-}
-count
-}
+
 fn main() {
-let args: Vec<String> = env::args().collect();
-let port: u16 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(9000);
-let bootstrap_target = args.get(2).cloned();
-let wallet_file = format!("afk_wallet_{}.json", port);
-let db_file = format!("afk_history_{}.db", port);
-let role = if port == 9000 {
-NodeRole::DesktopArchive
-} else {
-NodeRole::Smartphone
-};
-let mut state = NodeState::load_or_init(&wallet_file);
-let mut store = ChainStorage::new(&db_file, 1).expect("SQLite-Datenbank konnte nicht geöffnet werden");
-let mut net = P2pNetwork::with_port(&format!("AFK_Node_{}", port), port, role.clone());
-let inbox = Arc::new(Mutex::new(Vec::new()));
-P2pNetwork::start_listener(net.listen_addr.clone(), Arc::clone(&inbox))
-.expect("TCP-Listener konnte nicht gestartet werden");
-println!("==================================================================");
-println!("   AFK BLOCKCHAIN • TIMECOIN (TIME) • LIVE P2P-NODE (PORT {})", port);
-println!("   Rolle: {:?} | DB: {}", role, db_file);
-println!("==================================================================");
-if let Some(target_addr) = bootstrap_target {
-let hello = P2pWireMessage::Hello {
-peer: PeerInfo {
-peer_id: net.local_peer_id.clone(),
-multiaddr: net.listen_addr.clone(),
-role,
-protocol_version: 1,
-},
-current_epoch: state.current_epoch,
-};
-if P2pNetwork::send_to_addr(&target_addr, &hello) {
-net.add_discovered_peer(PeerInfo {
-peer_id: format!("Peer_{}", target_addr),
-multiaddr: target_addr.clone(),
-role: NodeRole::DesktopArchive,
-protocol_version: 1,
-});
-println!("[P2P] Erfolgreich mit Bootstrap-Peer {} verbunden!", target_addr);
-} else {
-println!("[P2P] Hinweis: Peer {} aktuell nicht erreichbar.", target_addr);
-}
-}
-loop {
-process_inbox(&inbox, &mut net, &mut state, &mut store, &wallet_file);
-println!(
-"\n--- Epoche: #{} | Peers: {} | Verfügbar: {} | Tresor: {} ---",
-state.current_epoch,
-net.active_peers.len(),
-format_time(state.wallet.liquid_balance_micro),
-format_time(state.wallet.total_balance_micro() - state.wallet.liquid_balance_micro)
-);
-println!("[1] Wallet-Details & verbundene P2P-Peers anzeigen");
-println!("[2] Neue 15-Min.-Epoche erzeugen & an Peers senden (Broadcast)");
-println!("[3] TimeCoin (TIME) an Peer-Adresse oder Stealth-Adresse senden");
-println!("[4] Time-Lock-Spar-Tresor anlegen (3, 6 oder 12 Monate)");
-println!("[5] Krankenkassen-Bonusprogramm (§ 65a / § 20 SGB V) prüfen");
-println!("[6] P2P-Posteingang abrufen (Sync) / Block aus DB prüfen");
-println!("[0] Speichern & Beenden");
-match read_input("\nAuswahl: ").as_str() {
-"1" => {
-println!("\nNode-Adresse (TCP)  : {}", net.listen_addr);
-println!("Wallet-Adresse      : {}", state.wallet.public_address);
-println!("Verfügbar (Liquid)  : {}", format_time(state.wallet.liquid_balance_micro));
-println!("Gesamtguthaben      : {}", format_time(state.wallet.total_balance_micro()));
-if net.active_peers.is_empty() {
-println!("Verbundene Peers    : Keine");
-} else {
-println!("Verbundene Peers    :");
-for p in &net.active_peers {
-println!("  - {} @ {} ({:?})", p.peer_id, p.multiaddr, p.role);
-}
-}
-}
-"2" => {
-let ep_str = read_input("Offline-Epochen (1=1,0x | 4=1,5x | 8=2,0x | 16=2,5x, Standard 16): ");
-let offline_epochs: u64 = ep_str.parse::<u64>().unwrap_or(16).max(1);
-let mult = streak_multiplier_num(offline_epochs) as f64 / 2.0;
-state.current_epoch += 1;
-let unlocked = state.wallet.release_matured_vaults(state.current_epoch);
-if unlocked > 0 {
-println!("Tresor-Fälligkeit erreicht! {} freigegeben.", format_time(unlocked));
-}
-let base_target = (u64::MAX / 100) * 35;
-let mut winners = Vec::new();
-let reward_earned;
-if let Some(vrf_hash) = check_vrf_win(
-&state.last_block_hash,
-&state.wallet.public_address,
-offline_epochs,
-base_target,
-) {
-winners.push(WinnerProof {
-wallet: state.wallet.public_address.clone(),
-offline_epochs,
-vrf_hash,
-historical_block_proof: format!("proof_epoch_{}", state.current_epoch - 1),
+    let args: Vec<String> = env::args().collect();
+
+    if args.iter().any(|a| a == "--generate-creator-wallet") {
+        let creator = AfkWallet::generate();
+        println!("============================================================");
+        println!("  OFFLINE CREATOR-WALLET ERZEUGT (SICHER AUFBEWAHREN!)");
+        println!("============================================================");
+        println!("Public Address : {}", creator.public_address);
+        println!("Spend Secret   : {}", creator.spend_secret);
+        println!("View Secret    : {}", creator.view_secret);
+        println!("============================================================");
+
+        if let Ok(json) = serde_json::to_string_pretty(&creator) {
+            let _ = fs::write("creator_wallet_secret.json", json);
+            println!("Geheime Keys gespeichert in: ~/afk_chain/creator_wallet_secret.json");
+        }
+
+        if let Ok(genesis_raw) = fs::read_to_string("genesis.json") {
+            if let Ok(mut genesis_val) = serde_json::from_str::<serde_json::Value>(&genesis_raw) {
+                genesis_val["creator_wallet"] = serde_json::Value::String(creator.public_address.clone());
+                if let Ok(updated_genesis) = serde_json::to_string_pretty(&genesis_val) {
+                    let _ = fs::write("genesis.json", updated_genesis);
+                    println!("genesis.json erfolgreich mit deiner Creator-Adresse aktualisiert!");
+                }
+            }
+        }
+        return;
+    }
+    let port: u16 = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(9000);
+    let bootstrap_target = args.get(2).cloned();
+    let wallet_file = format!("afk_wallet_{}.json", port);
+    let db_file = format!("afk_history_{}.db", port);
+    let role = if port == 9000 {
+        NodeRole::DesktopArchive
+    } else {
+        NodeRole::Smartphone
+    };
+
+    let mut state = NodeState::load_or_init(&wallet_file);
+    let mut store = ChainStorage::new(&db_file, 1).expect("SQLite-Datenbank konnte nicht geöffnet werden");
+    let mut net = P2pNetwork::with_port(&format!("AFK_Node_{}", port), port, role.clone());
+    let inbox = Arc::new(Mutex::new(Vec::new()));
+    P2pNetwork::start_listener(net.listen_addr.clone(), Arc::clone(&inbox))
+        .expect("TCP-Listener konnte nicht gestartet werden");
+
+    println!("============================================================");
+    println!("  AFK BLOCKCHAIN — TIMECOIN (TIME) — LIVE P2P-NODE (PORT {})", port);
+    println!("  Rolle: {:?} | DB: {}", role, db_file);
+    println!("============================================================");
+
+    if let Some(target_addr) = bootstrap_target {
+        let hello = P2pWireMessage::Hello {
+            peer: PeerInfo {
+                peer_id: net.local_peer_id.clone(),
+                multiaddr: net.listen_addr.clone(),
+                role,
+                protocol_version: 1,
+            },
+            current_epoch: state.current_epoch,
+        };
+        if P2pNetwork::send_to_addr(&target_addr, &hello) {
+            net.add_discovered_peer(PeerInfo {
+                peer_id: format!("Peer_{}", target_addr),
+                multiaddr: target_addr.clone(),
+                role: NodeRole::DesktopArchive,
+                protocol_version: 1,
+            });
+            println!("[P2P] Erfolgreich mit Bootstrap-Peer {} verbunden!", target_addr);
+        } else {
+            println!("[P2P] Hinweis: Peer {} aktuell nicht erreichbar.", target_addr);
+        }
+    }
+
+    loop {
+        process_inbox(&inbox, &mut net, &mut state, &mut store, &wallet_file);
+        println!(
+            "\n--- Epoche: #{} | Peers: {} | Verfügbar: {} | Tresor: {} ---",
+            state.current_epoch,
+            net.active_peers.len(),
+            format_time(state.wallet.liquid_balance_micro),
+            format_time(state.wallet.total_balance_micro() - state.wallet.liquid_balance_micro)
+        );
+        println!("[1] Wallet-Details & verbundene P2P-Peers anzeigen");
+        println!("[2] Neue 15-Min.-Epoche erzeugen & an Peers senden (Broadcast)");
+        println!("[3] TimeCoin (TIME) an Peer-Adresse oder Stealth-Adresse senden");
+        println!("[4] Time-Lock-Spar-Tresor anlegen (3, 6 oder 12 Monate)");
+        println!("[5] Errungenschaften, verdientes TIME & eingesparte Bildschirmzeit anzeigen");
+        println!("[6] P2P-Posteingang abrufen (Sync) / Block aus DB prüfen");
+        println!("[0] Speichern & Beenden");
+
+        match read_input("\nAuswahl: ").as_str() {
+            "1" => {
+                println!("\nNode-Adresse (TCP) : {}", net.listen_addr);
+                println!("Wallet-Adresse     : {}", state.wallet.public_address);
+                println!("Verfügbar (Liquid) : {}", format_time(state.wallet.liquid_balance_micro));
+                println!("Gesamtguthaben     : {}", format_time(state.wallet.total_balance_micro()));
+                if net.active_peers.is_empty() {
+                    println!("Verbundene Peers   : Keine");
+                } else {
+                    println!("Verbundene Peers   :");
+                    for p in &net.active_peers {
+                        println!("  - {} @ {} ({:?})", p.peer_id, p.multiaddr, p.role);
+                    }
+                }
+            }
+            "2" => {
+                let ep_str = read_input("Offline-Epochen (1=1,0x | 4=1,5x | 8=2,0x | 16=2,5x, Standard 16): ");
+                let offline_epochs: u64 = ep_str.parse::<u64>().unwrap_or(16).max(1);
+                let mult = streak_multiplier_num(offline_epochs) as f64 / 2.0;
+                state.current_epoch += 1;
+                let unlocked = state.wallet.release_matured_vaults(state.current_epoch);
+                if unlocked > 0 {
+                    println!("Tresor-Fälligkeit erreicht! {} freigegeben.", format_time(unlocked));
+                }
+                let base_target = (u64::MAX / 100) * 35;
+                let mut winners = Vec::new();
+                let reward_earned;
+                if let Some(vrf_hash) = check_vrf_win(
+                    &state.last_block_hash,
+                    &state.wallet.public_address,
+                    offline_epochs,
+                    base_target,
+                ) {
+                    winners.push(WinnerProof {
+                        wallet: state.wallet.public_address.clone(),
+                        offline_epochs,
+                        vrf_hash,
+                        historical_block_proof: format!("proof_epoch_{}", state.current_epoch - 1),
 hardware_attestation: "strongbox_local_ok".into(),
 });
 reward_earned = 32_000_000;
@@ -264,8 +297,7 @@ hash: String::new(),
 block.hash = block.calculate_hash();
 block.validate().expect("Block-Validierung fehlgeschlagen");
 let _ = store.push_block(block.clone(), 90, true);
-state.last_block_hash = block.hash.clone();
-state.save(&wallet_file);
+state.last_block_hash = block.hash.clone();state.save(&wallet_file);
 let sent_peers = net.broadcast_block(&block);
 println!(
 "Block #{} gespeichert & an {} verbundene P2P-Peers gesendet!",
@@ -294,21 +326,27 @@ println!("Nicht genügend verfügbares Guthaben.");
 continue;
 }
 state.nonce += 1;
-let tx = Transaction {
-sender: state.wallet.public_address.clone(),
-receiver: receiver.clone(),
-amount_micro,
-nonce: state.nonce,
-is_active_fullnode: true,
-signature: format!("sig_{}{}{}", port, state.nonce, state.current_epoch),
-};
+                let mut tx = Transaction {
+                    sender: state.wallet.public_address.clone(),
+                    sender_pubkey: state.wallet.public_key_hex.clone(),
+                    receiver: receiver.clone(),
+                    amount_micro,
+                    nonce: state.nonce,
+                    is_active_fullnode: true,
+                    signature: String::new(),
+                };
+                if let Err(e) = tx.sign_with_wallet(&state.wallet) {
+                    println!("Signatur-Fehler: {}", e);
+                    continue;
+                }
+                println!("Ed25519-Signatur      : {}...", &tx.signature[..24]);
 let fees = tx.calculate_split(state.current_epoch, TOTAL_MINTING_EPOCHS);
 state.wallet.liquid_balance_micro -= amount_micro;
 state.save(&wallet_file);
-println!("Empfänger-Adresse         : {}", receiver);
-println!("Empfänger erhält (99,90%) : {}", format_time(fees.receiver_amount));
+println!("Empfänger-Adresse     : {}", receiver);
+println!("Empfänger erhält (99,90%): {}", format_time(fees.receiver_amount));
 if let Some(routed) = net.route_transaction(tx, true, 1) {
-println!("Dandelion++ P2P-Versand   : Phase {:?} -> {:?}", routed.phase, routed.target_peers);
+println!("Dandelion++ P2P-Versand : Phase {:?} -> {:?}", routed.phase, routed.target_peers);
 } else {
 println!("Hinweis: Lokal verbucht (noch keine aktiven P2P-Peers verbunden).");
 }
@@ -334,23 +372,32 @@ Err(e) => println!("Fehler: {}", e),
 }
 }
 "5" => {
-let days_in = read_input(&format!(
-"\nQualifizierte Tage mit >= 2 Std. Offline-Zeit (aktuell {}): ",
-state.qualified_days_this_month
-));
-if let Ok(d) = days_in.parse::<u8>() {
-state.qualified_days_this_month = d.min(31);
-state.save(&wallet_file);
+let total_epochs = state.current_epoch.max((state.qualified_days_this_month as u64) * 8);
+let total_earned = state.wallet.total_balance_micro();
+let summary = evaluate_achievements(
+total_epochs,
+16,
+state.wallet.vaults.len(),
+total_earned,
+);
+let hours = summary.saved_screen_minutes / 60;
+let mins = summary.saved_screen_minutes % 60;
+let time_formatted = format!(
+"{}.{:08}",
+summary.total_time_earned_micro / MICRO_UNIT,
+summary.total_time_earned_micro % MICRO_UNIT
+);
+println!("\n=== Deine Errungenschaften & Bilanz ===");
+println!("Verdientes TIME           : {} TIME", time_formatted);
+println!("Eingesparte Bildschirmzeit: {} Std. {} Min.", hours, mins);
+println!(
+"Meilensteine              : {}/{} freigeschaltet\n",
+summary.unlocked_count, summary.total_count
+);
+for a in summary.achievements {
+let status = if a.unlocked { "[X]" } else { "[ ]" };
+println!("{} {} ({}) - {}", status, a.title, a.progress_text, a.description);
 }
-let records: Vec<DailyStandbyRecord> = (1..=state.qualified_days_this_month)
-.map(|day| DailyStandbyRecord {
-day_of_month: day,
-max_uninterrupted_epochs: if state.qualified_days_this_month >= 25 { 16 } else { 8 },
-hardware_sig: format!("hw_sig_day_{}", day),
-})
-.collect();
-let cert = evaluate_monthly_challenge("2026-12", &records, None, None);
-println!("Stufe: {:?} ({} Tage) | QR: {}", cert.tier, cert.qualified_days, cert.zk_qr_payload);
 }
 "6" => {
 let synced = process_inbox(&inbox, &mut net, &mut state, &mut store, &wallet_file);

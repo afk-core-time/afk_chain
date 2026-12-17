@@ -1,5 +1,9 @@
-target/
+afk_history_*.db
 afk_mobile/build/
 afk_mobile/.dart_tool/
-*.db
+afk_mobile/libafk_chain.so
 afk_wallet_*.json
+creator_wallet_secret.json
+creator_wallet_secret.json.bak
+*.db
+target/

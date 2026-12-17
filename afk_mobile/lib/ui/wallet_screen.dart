@@ -5,11 +5,13 @@ import '../services/node_bridge.dart';
 class WalletScreen extends StatefulWidget {
   final AfkNodeBridge bridge;
   final String walletAddress;
+  final String mnemonic;
 
   const WalletScreen({
     super.key,
     required this.bridge,
     required this.walletAddress,
+    required this.mnemonic,
   });
 
   @override
@@ -199,7 +201,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       : _recipientController.text.trim();
                   final sent = widget.bridge.sendTimeViaP2p(
                     peerAddr: _peerController.text.trim(),
-                    sender: widget.walletAddress,
+                    mnemonic: widget.mnemonic,
                     receiver: target,
                     amountTime: sendAmount,
                     nonce: nonce++,
