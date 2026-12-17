@@ -110,6 +110,7 @@ class AfkAppState extends ChangeNotifier {
   int remainingEpochSeconds = epochDurationSec;
   bool isPauseTimerRunning = false;
   bool listenerActive = false;
+  String? connectedSeedPeer;
   DateTime? _screenOffTimestamp;
 
   Timer? _countdownTimer;
@@ -121,6 +122,7 @@ class AfkAppState extends ChangeNotifier {
     _initAndroidScreenSensor();
     if (bridge != null) {
       listenerActive = bridge!.startMobileListener(port: 9005);
+      connectedSeedPeer = bridge!.autoConnectDnsSeeds(walletAddress);
       _p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
         _checkIncomingTransactions();
       });

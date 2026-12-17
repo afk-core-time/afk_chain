@@ -188,7 +188,36 @@ fn main() {
     let mut net = P2pNetwork::with_port(&format!("AFK_Node_{}", port), port, role.clone());
     let inbox = Arc::new(Mutex::new(Vec::new()));
     P2pNetwork::start_listener(net.listen_addr.clone(), Arc::clone(&inbox))
+
         .expect("TCP-Listener konnte nicht gestartet werden");
+
+    if std::env::args().nth(2).is_none() {
+        let seeds = P2pNetwork::resolve_dns_seeds();
+        println!("[DNS-SEED] Suche Einstiegs-Nodes ({} gefunden)...", seeds.len());
+        for seed in seeds {
+            if !seed.ends_with(&format!(":{}", port)) {
+                let hello = P2pWireMessage::Hello {
+                    peer: network::PeerInfo {
+                        peer_id: net.local_peer_id.clone(),
+                        multiaddr: net.listen_addr.clone(),
+                        role: net.local_role.clone(),
+                        protocol_version: 1,
+                    },
+                    current_epoch: state.current_epoch,
+                };
+                if P2pNetwork::send_to_addr(&seed, &hello) {
+                    let pid = format!("Seed_{}", seed);
+                    net.active_peers.push(network::PeerInfo {
+                        peer_id: pid,
+                        multiaddr: seed.clone(),
+                        role: net.local_role.clone(),
+                        protocol_version: 1,
+                    });
+                    println!("[DNS-SEED] Automatisch verbunden mit {}", seed);
+                }
+            }
+        }
+    }
 
     println!("============================================================");
     println!("  AFK BLOCKCHAIN — TIMECOIN (TIME) — LIVE P2P-NODE (PORT {})", port);

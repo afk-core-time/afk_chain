@@ -42,6 +42,7 @@ class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
   late final _StartListenerDart? _startListener;
   late final _OneArgStrDart? _pollIncoming;
+  late final _OneArgStrDart? _autoDnsConnect;
   late final _OneArgStrDart? _genStealth;
   late final _EvalLazyDart? _evalLazyClaims;
   late final _GenStrDart? _genAddr;
@@ -77,6 +78,9 @@ class AfkNodeBridge {
             .asFunction();
         _pollIncoming = _lib
             .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_poll_incoming_tx_ffi')
+            .asFunction();
+        _autoDnsConnect = _lib
+            .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_auto_connect_dns_seeds_ffi')
             .asFunction();
         _genStealth = _lib
             .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_generate_stealth_address_ffi')
@@ -134,6 +138,16 @@ class AfkNodeBridge {
     final rnd = Random.secure();
     final hexPart = List.generate(32, (i) => rnd.nextInt(16).toRadixString(16)).join();
     return 'stealth_$hexPart';
+  }
+
+  String? autoConnectDnsSeeds(String walletAddr) {
+    if (_autoDnsConnect == null || _freeStr == null) return null;
+    final wPtr = walletAddr.toNativeUtf8();
+    final resPtr = _autoDnsConnect(wPtr);
+    final connectedPeer = resPtr.toDartString();
+    calloc.free(wPtr);
+    _freeStr(resPtr);
+    return connectedPeer.isEmpty ? null : connectedPeer;
   }
 
   bool startMobileListener({int port = 9005}) {

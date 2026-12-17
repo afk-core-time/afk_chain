@@ -217,3 +217,40 @@ impl P2pNetwork {
         (supporting * 100) / self.active_peers.len() >= 75
     }
 }
+
+pub const DEFAULT_DNS_SEEDS: &[&str] = &[
+    "seed1.afk-chain.org:9000",
+    "seed2.afk-chain.org:9000",
+];
+
+impl P2pNetwork {
+    pub fn resolve_dns_seeds() -> Vec<String> {
+        let mut discovered = Vec::new();
+        let mut seed_hosts: Vec<String> = DEFAULT_DNS_SEEDS.iter().map(|s| s.to_string()).collect();
+
+        if let Ok(extra) = std::fs::read_to_string("seeds.txt") {
+            for line in extra.lines() {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() && !trimmed.starts_with('#') {
+                    seed_hosts.push(trimmed.to_string());
+                }
+            }
+        }
+
+        for host in seed_hosts {
+            if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&host) {
+                for addr in addrs {
+                    let ip_port = addr.to_string();
+                    if !discovered.contains(&ip_port) {
+                        discovered.push(ip_port);
+                    }
+                }
+            }
+        }
+
+        if discovered.is_empty() {
+            discovered.push("127.0.0.1:9000".to_string());
+        }
+        discovered
+    }
+}

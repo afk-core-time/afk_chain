@@ -357,3 +357,29 @@ pub extern "C" fn afk_bootstrap_peers_ffi() -> *mut c_char {
     ]);
     CString::new(peers.to_string()).unwrap().into_raw()
 }
+
+#[no_mangle]
+pub extern "C" fn afk_auto_connect_dns_seeds_ffi(wallet_addr_ptr: *const c_char) -> *mut c_char {
+    let wallet_addr = if wallet_addr_ptr.is_null() {
+        "afk1_mobile"
+    } else {
+        unsafe { CStr::from_ptr(wallet_addr_ptr) }.to_str().unwrap_or("afk1_mobile")
+    };
+
+    let hello = P2pWireMessage::Hello {
+        peer: network::PeerInfo {
+            peer_id: format!("FlutterUI_{}", &wallet_addr[..wallet_addr.len().min(10)]),
+            multiaddr: "0.0.0.0:9005".into(),
+            role: network::NodeRole::Smartphone,
+            protocol_version: 1,
+        },
+        current_epoch: 0,
+    };
+
+    for seed in P2pNetwork::resolve_dns_seeds() {
+        if P2pNetwork::send_to_addr(&seed, &hello) {
+            return CString::new(seed).unwrap().into_raw();
+        }
+    }
+    CString::new("").unwrap().into_raw()
+}
