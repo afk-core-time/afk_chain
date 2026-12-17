@@ -12,6 +12,9 @@ typedef _OneArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>);
 typedef _TwoArgStrNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _TwoArgStrDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
+typedef _StartListenerNative = ffi.Bool Function(ffi.Uint16);
+typedef _StartListenerDart = bool Function(int);
+
 typedef _FreeStrNative = ffi.Void Function(ffi.Pointer<Utf8>);
 typedef _FreeStrDart = void Function(ffi.Pointer<Utf8>);
 
@@ -31,6 +34,8 @@ typedef _P2pHandshakeDart = bool Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
 class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
+  late final _StartListenerDart? _startListener;
+  late final _OneArgStrDart? _pollIncoming;
   late final _GenStrDart? _genAddr;
   late final _GenStrDart? _genMnemonic;
   late final _OneArgStrDart? _addrFromMnemonic;
@@ -59,6 +64,12 @@ class AfkNodeBridge {
       }
 
       if (_lib != null) {
+        _startListener = _lib
+            .lookup<ffi.NativeFunction<_StartListenerNative>>('afk_start_mobile_listener_ffi')
+            .asFunction();
+        _pollIncoming = _lib
+            .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_poll_incoming_tx_ffi')
+            .asFunction();
         _genAddr = _lib
             .lookup<ffi.NativeFunction<_GenStrNative>>('afk_generate_wallet_address_ffi')
             .asFunction();
@@ -95,6 +106,23 @@ class AfkNodeBridge {
       _lib = null;
       rustCoreConnected = false;
     }
+  }
+
+  bool startMobileListener({int port = 9005}) {
+    if (_startListener == null) return false;
+    return _startListener(port);
+  }
+
+  List<Map<String, dynamic>> pollIncomingTransactions(String walletAddress) {
+    if (_pollIncoming == null || _freeStr == null) return [];
+    final wPtr = walletAddress.toNativeUtf8();
+    final resPtr = _pollIncoming(wPtr);
+    final raw = resPtr.toDartString();
+    calloc.free(wPtr);
+    _freeStr(resPtr);
+    if (raw.isEmpty || raw == '[]') return [];
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list.cast<Map<String, dynamic>>();
   }
 
   String generateRustWalletAddress() {

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'node_bridge.dart';
 
 class TxRecord {
-  final String type; // 'send', 'claim', 'vault'
+  final String type;
   final String title;
   final String subtitle;
   final double amount;
@@ -40,6 +42,8 @@ class TxRecord {
 
 class AfkAppState extends ChangeNotifier {
   final String walletAddress;
+  final AfkNodeBridge? bridge;
+
   double liquidTime = 100.0;
   double lockedTime = 0.0;
   int activeVaults = 0;
@@ -52,8 +56,29 @@ class AfkAppState extends ChangeNotifier {
   bool buddySessionActive = true;
   List<TxRecord> history = [];
 
-  AfkAppState({required this.walletAddress}) {
+  static const int epochDurationSec = 15 * 60;
+  int remainingEpochSeconds = epochDurationSec;
+  bool isPauseTimerRunning = false;
+  bool listenerActive = false;
+
+  Timer? _countdownTimer;
+  Timer? _p2pPollTimer;
+
+  AfkAppState({required this.walletAddress, this.bridge}) {
     _load();
+    if (bridge != null) {
+      listenerActive = bridge!.startMobileListener(port: 9005);
+      _p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+        _checkIncomingTransactions();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    _p2pPollTimer?.cancel();
+    super.dispose();
   }
 
   File _stateFile() {
@@ -74,6 +99,64 @@ class AfkAppState extends ChangeNotifier {
     final h = now.hour.toString().padLeft(2, '0');
     final min = now.minute.toString().padLeft(2, '0');
     return '$d.$m.${now.year} $h:$min';
+  }
+
+  void _checkIncomingTransactions() {
+    if (bridge == null) return;
+    final incomingList = bridge!.pollIncomingTransactions(walletAddress);
+    if (incomingList.isEmpty) return;
+
+    for (final item in incomingList) {
+      final amount = (item['amount_time'] as num?)?.toDouble() ?? 0.0;
+      final sender = (item['sender'] as String?) ?? 'Unbekannt';
+      if (amount <= 0) continue;
+
+      liquidTime += amount;
+      final shortSender = sender.length > 16
+          ? '${sender.substring(0, 12)}...${sender.substring(sender.length - 4)}'
+          : sender;
+
+      history.insert(
+        0,
+        TxRecord(
+          type: 'receive',
+          title: 'P2P-Zahlungseingang',
+          subtitle: 'Von: $shortSender',
+          amount: amount,
+          isIncoming: true,
+          timestamp: _nowFormatted(),
+        ),
+      );
+    }
+    _save();
+    notifyListeners();
+  }
+
+  void togglePauseTimer() {
+    if (isPauseTimerRunning) {
+      _countdownTimer?.cancel();
+      isPauseTimerRunning = false;
+      notifyListeners();
+    } else {
+      isPauseTimerRunning = true;
+      _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (remainingEpochSeconds > 1) {
+          remainingEpochSeconds -= 1;
+          notifyListeners();
+        } else {
+          completeEpochNow();
+        }
+      });
+      notifyListeners();
+    }
+  }
+
+  void completeEpochNow() {
+    remainingEpochSeconds = epochDurationSec;
+    offlineEpochs += 1;
+    unspentLazyClaims += 1;
+    _save();
+    notifyListeners();
   }
 
   void _load() {

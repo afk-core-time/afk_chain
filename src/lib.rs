@@ -9,10 +9,64 @@ pub mod storage;
 pub mod transaction;
 pub mod wallet;
 
+use network::{P2pNetwork, P2pWireMessage};
 use rewards::MICRO_UNIT;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+use std::sync::{Arc, Mutex, OnceLock};
 use wallet::{AfkWallet, EncryptedWalletBackup, LockDurationMonths};
+
+static MOBILE_INBOX: OnceLock<Arc<Mutex<Vec<P2pWireMessage>>>> = OnceLock::new();
+static LISTENER_STARTED: OnceLock<bool> = OnceLock::new();
+
+fn get_mobile_inbox() -> &'static Arc<Mutex<Vec<P2pWireMessage>>> {
+    MOBILE_INBOX.get_or_init(|| Arc::new(Mutex::new(Vec::new())))
+}
+
+#[no_mangle]
+pub extern "C" fn afk_start_mobile_listener_ffi(port: u16) -> bool {
+    let inbox = Arc::clone(get_mobile_inbox());
+    *LISTENER_STARTED.get_or_init(|| {
+        let addr = format!("127.0.0.1:{}", port);
+        P2pNetwork::start_listener(addr, inbox).is_ok()
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *mut c_char {
+    if wallet_addr_ptr.is_null() {
+        return CString::new("[]").unwrap().into_raw();
+    }
+    let my_addr = unsafe { CStr::from_ptr(wallet_addr_ptr) }
+        .to_str()
+        .unwrap_or("");
+
+    let messages: Vec<P2pWireMessage> = {
+        if let Ok(mut queue) = get_mobile_inbox().lock() {
+            queue.drain(..).collect()
+        } else {
+            Vec::new()
+        }
+    };
+
+    let mut incoming = Vec::new();
+    for msg in messages {
+        if let P2pWireMessage::NewTransaction { tx, .. } = msg {
+            if tx.receiver == my_addr && tx.verify_signature() {
+                let split = tx.calculate_split(1, rewards::TOTAL_MINTING_EPOCHS);
+                let amount_time = (split.receiver_amount as f64) / (MICRO_UNIT as f64);
+                incoming.push(serde_json::json!({
+                    "sender": tx.sender,
+                    "amount_time": amount_time,
+                    "nonce": tx.nonce
+                }));
+            }
+        }
+    }
+
+    let json = serde_json::to_string(&incoming).unwrap_or_else(|_| "[]".into());
+    CString::new(json).unwrap().into_raw()
+}
 
 #[no_mangle]
 pub extern "C" fn afk_generate_wallet_address_ffi() -> *mut c_char {
@@ -166,11 +220,11 @@ pub extern "C" fn afk_p2p_send_tx_ffi(
         return false;
     }
 
-    let wire = network::P2pWireMessage::NewTransaction {
+    let wire = P2pWireMessage::NewTransaction {
         tx,
         is_fluff: true,
     };
-    network::P2pNetwork::send_to_addr(peer_addr, &wire)
+    P2pNetwork::send_to_addr(peer_addr, &wire)
 }
 
 #[no_mangle]
@@ -184,7 +238,7 @@ pub extern "C" fn afk_p2p_handshake_ffi(
     let peer_addr = unsafe { CStr::from_ptr(peer_addr_ptr) }.to_str().unwrap_or("");
     let wallet_addr = unsafe { CStr::from_ptr(wallet_addr_ptr) }.to_str().unwrap_or("");
 
-    let hello = network::P2pWireMessage::Hello {
+    let hello = P2pWireMessage::Hello {
         peer: network::PeerInfo {
             peer_id: format!("FlutterUI_{}", &wallet_addr[..wallet_addr.len().min(10)]),
             multiaddr: "127.0.0.1:9005".into(),
@@ -193,5 +247,5 @@ pub extern "C" fn afk_p2p_handshake_ffi(
         },
         current_epoch: 0,
     };
-    network::P2pNetwork::send_to_addr(peer_addr, &hello)
+    P2pNetwork::send_to_addr(peer_addr, &hello)
 }

@@ -27,6 +27,11 @@ final hours = totalMinutes ~/ 60;
 final minutes = totalMinutes % 60;
 return '$hours Std. $minutes Min.';
 }
+String _formatCountdown(int totalSeconds) {
+final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+final s = (totalSeconds % 60).toString().padLeft(2, '0');
+return '$m:$s';
+}
 @override
 Widget build(BuildContext context) {
 return ListenableBuilder(
@@ -38,6 +43,9 @@ final totalTimeEarned = appState.totalTimeEarned;
 final unspentLazyClaims = appState.unspentLazyClaims;
 final buddySessionActive = appState.buddySessionActive;
 final activeVaults = appState.activeVaults;
+final remainingSec = appState.remainingEpochSeconds;
+final isRunning = appState.isPauseTimerRunning;
+final progress = 1.0 - (remainingSec / AfkAppState.epochDurationSec);
 final totalHours = (totalOfflineEpochs * 15) ~/ 60;
 final achievements = [
 (
@@ -75,6 +83,61 @@ final unlockedCount = achievements.where((a) => a.unlocked).length;
 return ListView(
 padding: const EdgeInsets.all(16),
 children: [
+Card(
+elevation: 2,
+child: Padding(
+padding: const EdgeInsets.all(16),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+const Text(
+'Aktive 15-Min.-Epoche',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+Chip(
+label: Text(isRunning ? 'Läuft' : 'Pausiert'),
+),
+],
+),
+const SizedBox(height: 8),
+Center(
+child: Text(
+_formatCountdown(remainingSec),
+style: const TextStyle(
+fontSize: 38,
+fontWeight: FontWeight.bold,
+color: Colors.tealAccent,
+),
+),
+),
+const SizedBox(height: 8),
+LinearProgressIndicator(value: progress),
+const SizedBox(height: 14),
+Row(
+children: [
+Expanded(
+child: FilledButton.icon(
+onPressed: () => appState.togglePauseTimer(),
+icon: Icon(isRunning ? Icons.pause : Icons.play_arrow),
+label: Text(isRunning ? 'Pause anhalten' : 'AFK-Pause starten'),
+),
+),
+const SizedBox(width: 8),
+OutlinedButton.icon(
+onPressed: () => appState.completeEpochNow(),
+icon: const Icon(Icons.fast_forward),
+label: const Text('+15m Test'),
+),
+],
+),
+],
+),
+),
+),
+const SizedBox(height: 12),
 Card(
 child: Padding(
 padding: const EdgeInsets.all(16),

@@ -79,7 +79,7 @@ bridge: _bridge,
 backupFile: _backupFile(),
 onUnlocked: (address, mnemonic) {
 setState(() {
-_appState = AfkAppState(walletAddress: address);
+_appState = AfkAppState(walletAddress: address, bridge: _bridge);
 _activeMnemonic = mnemonic;
 });
 },

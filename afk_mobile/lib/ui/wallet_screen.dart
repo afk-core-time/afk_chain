@@ -107,7 +107,7 @@ class _WalletScreenState extends State<WalletScreen> {
 
   IconData _txIcon(String type) {
     switch (type) {
-      case 'claim':
+      case 'receive': return Icons.south_west; case 'claim':
         return Icons.bolt;
       case 'vault':
         return Icons.lock;
