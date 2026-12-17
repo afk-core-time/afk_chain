@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'node_bridge.dart';
 
@@ -93,6 +94,12 @@ class AfkAppState extends ChangeNotifier {
   double pool24hEstimate = 14.25;
   double pool30dEstimate = 168.40;
 
+  // Stufe 2: Echter AFK-Tisch & Offline-Rituale
+  String? activeTableCode;
+  int tableParticipants = 1;
+  String activeRitualName = 'Digitaler Feierabend (21:00 – 07:00)';
+  int completedRituals = 3;
+
   List<TxRecord> history = [];
   List<VaultItem> vaults = [];
 
@@ -135,6 +142,63 @@ class AfkAppState extends ChangeNotifier {
     if (hours >= 40) return 'Noch ${100 - hours} Std. bis Zeit-Meister';
     if (hours >= 15) return 'Noch ${40 - hours} Std. bis Offline-Profi';
     return 'Noch ${15 - hours} Std. bis Fokus-Entdecker';
+  }
+
+  void startAfkTable() {
+    final code = 1000 + Random().nextInt(9000);
+    activeTableCode = 'AFK-TISCH-$code';
+    tableParticipants = 2;
+    buddySessionActive = true;
+    _save();
+    notifyListeners();
+  }
+
+  void addTableGuest() {
+    if (activeTableCode == null) return;
+    tableParticipants += 1;
+    _save();
+    notifyListeners();
+  }
+
+  void closeAfkTable() {
+    activeTableCode = null;
+    tableParticipants = 1;
+    _save();
+    notifyListeners();
+  }
+
+  String triggerTablePhonePeek() {
+    if (streakShields > 0) {
+      streakShields -= 1;
+      _save();
+      notifyListeners();
+      return 'Streak-Schild hat euren Tisch-Bonus (+0,2x) gerettet!';
+    }
+    buddySessionActive = false;
+    activeTableCode = null;
+    tableParticipants = 1;
+    offlineEpochs = (offlineEpochs ~/ 2).max(1);
+    _save();
+    notifyListeners();
+    return 'Tisch-Session unterbrochen! Gruppen-Bonus verloren.';
+  }
+
+  void selectRitual(String name) {
+    activeRitualName = name;
+    _save();
+    notifyListeners();
+  }
+
+  void completeActiveRitual() {
+    completedRituals += 1;
+    offlineEpochs += 2;
+    todayOfflineEpochs += 2;
+    unspentLazyClaims += 2;
+    if (todayOfflineEpochs >= 8 && todayOfflineEpochs - 2 < 8 && qualifiedDaysThisMonth < 30) {
+      qualifiedDaysThisMonth += 1;
+    }
+    _save();
+    notifyListeners();
   }
 
   File _stateFile() {
@@ -249,13 +313,6 @@ class AfkAppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void useStreakShield() {
-    if (streakShields <= 0) return;
-    streakShields -= 1;
-    _save();
-    notifyListeners();
-  }
-
   void _load() {
     try {
       final file = _stateFile();
@@ -273,57 +330,60 @@ class AfkAppState extends ChangeNotifier {
       todayOfflineEpochs = (data['todayOfflineEpochs'] as num?)?.toInt() ?? 6;
       qualifiedDaysThisMonth = (data['qualifiedDaysThisMonth'] as num?)?.toInt() ?? 18;
       streakShields = (data['streakShields'] as num?)?.toInt() ?? 1;
-
-      final rawList = data['history'] as List<dynamic>?;
-      if (rawList != null) {
-        history = rawList
-            .map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
-            .toList();
-      }
-
-      final rawVaults = data['vaults'] as List<dynamic>?;
-      if (rawVaults != null) {
-        vaults = rawVaults
-            .map((e) => VaultItem.fromJson(e as Map<String, dynamic>))
-            .toList();
-      }
-    } catch (e) {
-      return;
-    }
-  }
-
-  void _save() {
-    try {
-      final data = {
-        'liquidTime': liquidTime,
-        'lockedTime': lockedTime,
-        'activeVaults': activeVaults,
-        'nonce': nonce,
-        'offlineEpochs': offlineEpochs,
-        'totalOfflineEpochs': totalOfflineEpochs,
-        'totalTimeEarned': totalTimeEarned,
-        'unspentLazyClaims': unspentLazyClaims,
-        'buddySessionActive': buddySessionActive,
-        'todayOfflineEpochs': todayOfflineEpochs,
-        'qualifiedDaysThisMonth': qualifiedDaysThisMonth,
-        'streakShields': streakShields,
-        'history': history.map((e) => e.toJson()).toList(),
-        'vaults': vaults.map((e) => e.toJson()).toList(),
-      };
-      _stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
-    } catch (e) {
-      return;
-    }
-  }
-
-  void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
-    liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
-    nonce += 1;
-    pool24hEstimate += amount * 0.0001;
-    pool30dEstimate += amount * 0.0004;
-
-    final shortAddr = receiver.length > 16
-        ? '${receiver.substring(0, 12)}...${receiver.substring(receiver.length - 4)}'
+      activeTableCode = data['activeTableCode'] as String?;
+      tableParticipants = (data['tableParticipants'] as num?)?.toInt() ?? 1;
+activeRitualName = (data['activeRitualName'] as String?) ?? 'Digitaler Feierabend (21:00 – 07:00)';
+completedRituals = (data['completedRituals'] as num?)?.toInt() ?? 3;
+final rawList = data['history'] as List?;
+if (rawList != null) {
+history = rawList
+.map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
+.toList();
+}
+final rawVaults = data['vaults'] as List?;
+if (rawVaults != null) {
+vaults = rawVaults
+.map((e) => VaultItem.fromJson(e as Map<String, dynamic>))
+.toList();
+}
+} catch (e) {
+return;
+}
+}
+void _save() {
+try {
+final data = {
+'liquidTime': liquidTime,
+'lockedTime': lockedTime,
+'activeVaults': activeVaults,
+'nonce': nonce,
+'offlineEpochs': offlineEpochs,
+'totalOfflineEpochs': totalOfflineEpochs,
+'totalTimeEarned': totalTimeEarned,
+'unspentLazyClaims': unspentLazyClaims,
+'buddySessionActive': buddySessionActive,
+'todayOfflineEpochs': todayOfflineEpochs,
+'qualifiedDaysThisMonth': qualifiedDaysThisMonth,
+'streakShields': streakShields,
+'activeTableCode': activeTableCode,
+'tableParticipants': tableParticipants,
+'activeRitualName': activeRitualName,
+'completedRituals': completedRituals,
+'history': history.map((e) => e.toJson()).toList(),
+'vaults': vaults.map((e) => e.toJson()).toList(),
+};
+_stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
+} catch (e) {
+return;
+}
+}
+void spendTime(double amount, {String receiver = '', bool liveP2p = false}) {
+liquidTime = (liquidTime - amount).clamp(0.0, double.infinity);
+nonce += 1;
+pool24hEstimate += amount * 0.0001;
+pool30dEstimate += amount * 0.0004;
+final shortAddr = receiver.length > 16
+? '${receiver.substring(0, 12)}...${receiver.substring(receiver.length - 4)}'
 : receiver;
 history.insert(
 0,
@@ -410,4 +470,7 @@ timestamp: _nowFormatted(),
 _save();
 notifyListeners();
 }
+}
+extension _IntMaxExt on int {
+int max(int other) => this > other ? this : other;
 }

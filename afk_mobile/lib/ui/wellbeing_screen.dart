@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../services/app_state.dart';
 import '../services/node_bridge.dart';
 class WellbeingScreen extends StatelessWidget {
@@ -31,6 +32,54 @@ String _formatCountdown(int totalSeconds) {
 final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
 final s = (totalSeconds % 60).toString().padLeft(2, '0');
 return '$m:$s';
+}
+void _showTableQrDialog(BuildContext context, String tableCode, int participants) {
+showDialog(
+context: context,
+builder: (ctx) => Dialog(
+child: Padding(
+padding: const EdgeInsets.all(20),
+child: SizedBox(
+width: 260,
+child: Column(
+mainAxisSize: MainAxisSize.min,
+children: [
+const Text(
+'Echter AFK-Tisch QR',
+style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+),
+const SizedBox(height: 6),
+Text(
+'$participants Personen am Tisch (+0,2x Gruppen-Bonus)',
+style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+textAlign: TextAlign.center,
+),
+const SizedBox(height: 14),
+Container(
+padding: const EdgeInsets.all(12),
+decoration: BoxDecoration(
+color: Colors.white,
+borderRadius: BorderRadius.circular(12),
+),
+child: QrImageView(
+data: 'afk_table:$tableCode',
+version: QrVersions.auto,
+size: 190.0,
+),
+),
+const SizedBox(height: 10),
+Text(tableCode, style: const TextStyle(fontWeight: FontWeight.bold)),
+const SizedBox(height: 12),
+TextButton(
+onPressed: () => Navigator.of(ctx).pop(),
+child: const Text('Schließen'),
+),
+],
+),
+),
+),
+),
+);
 }
 @override
 Widget build(BuildContext context) {
@@ -167,6 +216,133 @@ padding: const EdgeInsets.all(16),
 child: Column(
 crossAxisAlignment: CrossAxisAlignment.start,
 children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+const Text(
+'Echter AFK-Tisch (Gruppen-Session)',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+if (appState.activeTableCode != null)
+Chip(label: Text('${appState.tableParticipants} Personen')),
+],
+),
+const SizedBox(height: 6),
+Text(
+appState.activeTableCode == null
+? 'Legt eure Handys zusammen auf den Tisch: Alle erhalten +0,2x Bonus, solange niemand vorzeitig nachschaut.'
+: 'Tisch aktiv (${appState.activeTableCode}): +0,2x Gruppen-Bonus läuft!',
+style: const TextStyle(fontSize: 12, color: Colors.grey),
+),
+const SizedBox(height: 12),
+if (appState.activeTableCode == null)
+FilledButton.tonalIcon(
+onPressed: () => appState.startAfkTable(),
+icon: const Icon(Icons.groups),
+label: const Text('AFK-Tisch per QR eröffnen'),
+)
+else
+Wrap(
+spacing: 8,
+runSpacing: 8,
+children: [
+FilledButton.tonalIcon(
+onPressed: () => _showTableQrDialog(
+context,
+appState.activeTableCode!,
+appState.tableParticipants,
+),
+icon: const Icon(Icons.qr_code_2),
+label: const Text('Tisch-QR'),
+),
+OutlinedButton.icon(
+onPressed: () => appState.addTableGuest(),
+icon: const Icon(Icons.person_add),
+label: const Text('+1 Freund'),
+),
+OutlinedButton.icon(
+onPressed: () {
+final msg = appState.triggerTablePhonePeek();
+ScaffoldMessenger.of(context).showSnackBar(
+SnackBar(content: Text(msg)),
+);
+},
+icon: const Icon(Icons.visibility, color: Colors.amber),
+label: const Text('Handy-Check (Test)'),
+),
+TextButton(
+onPressed: () => appState.closeAfkTable(),
+child: const Text('Beenden'),
+),
+],
+),
+],
+),
+),
+),
+const SizedBox(height: 12),
+Card(
+child: Padding(
+padding: const EdgeInsets.all(16),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceBetween,
+children: [
+const Text(
+'Persönliches Offline-Ritual',
+style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+),
+Chip(label: Text('${appState.completedRituals}× absolviert')),
+],
+),
+const SizedBox(height: 8),
+DropdownButton(
+isExpanded: true,
+value: appState.activeRitualName,
+items: const [
+DropdownMenuItem(
+value: 'Digitaler Feierabend (21:00 – 07:00)',
+child: Text('Digitaler Feierabend (21:00 – 07:00)'),
+),
+DropdownMenuItem(
+value: 'Deep-Focus Block (90 Min. Arbeit/Lernen)',
+child: Text('Deep-Focus Block (90 Min. Arbeit/Lernen)'),
+),
+DropdownMenuItem(
+value: 'Wochenend-Detox (4 Std. Natur & Familie)',
+child: Text('Wochenend-Detox (4 Std. Natur & Familie)'),
+),
+],
+onChanged: (v) {
+if (v != null) appState.selectRitual(v);
+},
+),
+const SizedBox(height: 8),
+FilledButton.tonalIcon(
+onPressed: () {
+appState.completeActiveRitual();
+ScaffoldMessenger.of(context).showSnackBar(
+const SnackBar(
+content: Text('Ritual abgeschlossen! +2 Bonus-Epochen gutgeschrieben.'),
+),
+);
+},
+icon: const Icon(Icons.check_circle_outline),
+label: const Text('Ritual abschließen (+2 Bonus-Epochen)'),
+),
+],
+),
+),
+),
+const SizedBox(height: 12),
+Card(
+child: Padding(
+padding: const EdgeInsets.all(16),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
 const Text(
 'Bonus-Pool-Jackpots (24h & 30 Tage)',
 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
@@ -177,7 +353,7 @@ mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
 Text('24h-Pool (${appState.pool24hEstimate.toStringAsFixed(2)} TIME)'),
 Text(
-todayEpochs >= 8 ? 'Qualifiziert!' : '${todayEpochs}/8 Epochen (2 Std.)',
+todayEpochs >= 8 ? 'Qualifiziert!' : '$todayEpochs/8 Epochen (2 Std.)',
 style: TextStyle(
 fontSize: 12,
 fontWeight: FontWeight.bold,
