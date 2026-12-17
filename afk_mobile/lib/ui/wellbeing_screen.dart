@@ -2,99 +2,108 @@ import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/app_state.dart';
 import '../services/node_bridge.dart';
+
 class WellbeingScreen extends StatelessWidget {
-final AfkNodeBridge bridge;
-final AfkAppState appState;
-const WellbeingScreen({
-super.key,
-required this.bridge,
-required this.appState,
-});
-double _currentMultiplier(int offlineEpochs, bool buddySessionActive) {
-double base = 1.0;
-if (offlineEpochs >= 16) {
-base = 2.5;
-} else if (offlineEpochs >= 8) {
-base = 2.0;
-} else if (offlineEpochs >= 4) {
-base = 1.5;
-}
-if (buddySessionActive) base += 0.2;
-return base > 2.5 ? 2.5 : base;
-}
-String _formatSavedScreenTime(int totalEpochs) {
-final totalMinutes = totalEpochs * 15;
-final hours = totalMinutes ~/ 60;
-final minutes = totalMinutes % 60;
-return '$hours Std. $minutes Min.';
-}
-String _formatCountdown(int totalSeconds) {
-final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
-final s = (totalSeconds % 60).toString().padLeft(2, '0');
-return '$m:$s';
-}
-void _showTableQrDialog(BuildContext context, String tableCode, int participants) {
-showDialog(
-context: context,
-builder: (ctx) => Dialog(
-child: Padding(
-padding: const EdgeInsets.all(20),
-child: SizedBox(
-width: 260,
-child: Column(
-mainAxisSize: MainAxisSize.min,
-children: [
-const Text(
-'Echter AFK-Tisch QR',
-style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-),
-const SizedBox(height: 6),
-Text(
-'$participants Personen am Tisch (+0,2x Gruppen-Bonus)',
-style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
-textAlign: TextAlign.center,
-),
-const SizedBox(height: 14),
-Container(
-padding: const EdgeInsets.all(12),
-decoration: BoxDecoration(
-color: Colors.white,
-borderRadius: BorderRadius.circular(12),
-),
-child: QrImageView(
-data: 'afk_table:$tableCode',
-version: QrVersions.auto,
-size: 190.0,
-),
-),
-const SizedBox(height: 10),
-Text(tableCode, style: const TextStyle(fontWeight: FontWeight.bold)),
-const SizedBox(height: 12),
-TextButton(
-onPressed: () => Navigator.of(ctx).pop(),
-child: const Text('Schließen'),
-),
-],
-),
-),
-),
-),
-);
-}
-@override
-Widget build(BuildContext context) {
-return ListenableBuilder(
-listenable: appState,
-builder: (context, child) {
-final offlineEpochs = appState.offlineEpochs;
-final totalOfflineEpochs = appState.totalOfflineEpochs;
-final totalTimeEarned = appState.totalTimeEarned;
-final unspentLazyClaims = appState.unspentLazyClaims;
-final buddySessionActive = appState.buddySessionActive;
-final activeVaults = appState.activeVaults;
-final remainingSec = appState.remainingEpochSeconds;
-final isRunning = appState.isPauseTimerRunning;
-final progress = 1.0 - (remainingSec / AfkAppState.epochDurationSec);
+  final AfkNodeBridge bridge;
+  final AfkAppState appState;
+
+  const WellbeingScreen({
+    super.key,
+    required this.bridge,
+    required this.appState,
+  });
+
+  double _currentMultiplier(int offlineEpochs, bool buddySessionActive) {
+    double base = 1.0;
+    if (offlineEpochs >= 16) {
+      base = 2.5;
+    } else if (offlineEpochs >= 8) {
+      base = 2.0;
+    } else if (offlineEpochs >= 4) {
+      base = 1.5;
+    }
+    if (buddySessionActive) base += 0.2;
+    return base > 2.5 ? 2.5 : base;
+  }
+
+  String _formatSavedScreenTime(int totalEpochs) {
+    final totalMinutes = totalEpochs * 15;
+    final hours = totalMinutes ~/ 60;
+    final minutes = totalMinutes % 60;
+    return '$hours Std. $minutes Min.';
+  }
+
+  String _formatCountdown(int totalSeconds) {
+    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  void _showTableQrDialog(BuildContext context, String tableCode, int participants) {
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SizedBox(
+            width: 260,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'Echter AFK-Tisch QR',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$participants Personen am Tisch (+0,2x Gruppen-Bonus)',
+                  style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: QrImageView(
+                    data: 'afk_table:$tableCode',
+                    version: QrVersions.auto,
+                    size: 190.0,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(tableCode, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Schließen'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, child) {
+        final offlineEpochs = appState.offlineEpochs;
+        final totalOfflineEpochs = appState.totalOfflineEpochs;
+        final totalTimeEarned = appState.totalTimeEarned;
+        final unspentLazyClaims = appState.unspentLazyClaims;
+        final buddySessionActive = appState.buddySessionActive;
+        final activeVaults = appState.activeVaults;
+        final completedRituals = appState.completedRituals;
+        final hasGroup = appState.activeTableCode != null || buddySessionActive;
+        final remainingSec = appState.remainingEpochSeconds;
+        final isRunning = appState.isPauseTimerRunning;
+        final progress = 1.0 - (remainingSec / AfkAppState.epochDurationSec);
 final todayEpochs = appState.todayOfflineEpochs;
 final dayProgress = (todayEpochs / 8.0).clamp(0.0, 1.0);
 final monthDays = appState.qualifiedDaysThisMonth;
@@ -102,32 +111,98 @@ final monthProgress = (monthDays / 20.0).clamp(0.0, 1.0);
 final totalHours = (totalOfflineEpochs * 15) ~/ 60;
 final achievements = [
 (
-title: 'Erste Bildschirm-Pause',
-desc: '1 Std. (4 Epochen) am Stück offline',
+title: 'Aller Anfang (15 Min.)',
+desc: 'Erste 15-Minuten-Epoche erfolgreich abgeschlossen',
+unlocked: totalOfflineEpochs >= 1,
+progress: '${totalOfflineEpochs.clamp(0, 1)}/1 Ep.',
+),
+(
+title: 'Erste Bildschirm-Pause (1 Std.)',
+desc: '4 Epochen am Stück offline geblieben',
 unlocked: offlineEpochs >= 4,
 progress: '${offlineEpochs.clamp(0, 4)}/4 Ep.',
 ),
 (
-title: '2,5x Streak-Meister',
-desc: '4 Std. (16 Epochen) ununterbrochen AFK',
+title: 'Doppelter Fokus (2 Std.)',
+desc: '8 Epochen am Stück offline (2,0x Multiplikator)',
+unlocked: offlineEpochs >= 8,
+progress: '${offlineEpochs.clamp(0, 8)}/8 Ep.',
+),
+(
+title: '2,5x Streak-Meister (4 Std.)',
+desc: '16 Epochen ununterbrochen AFK geblieben',
 unlocked: offlineEpochs >= 16,
 progress: '${offlineEpochs.clamp(0, 16)}/16 Ep.',
 ),
 (
-title: '24h Bildschirmzeit gespart',
-desc: '24 Stunden gesamte Pause erreicht',
+title: '5 Stunden Auszeit',
+desc: 'Insgesamt 5 Stunden Bildschirmzeit eingespart',
+unlocked: totalHours >= 5,
+progress: '${totalHours.clamp(0, 5)}/5 Std.',
+),
+(
+title: '12 Stunden Freiheit',
+desc: 'Einen halben Tag Bildschirmzeit eingespart',
+unlocked: totalHours >= 12,
+progress: '${totalHours.clamp(0, 12)}/12 Std.',
+),
+(
+title: '24 Stunden Digital Detox',
+desc: 'Einen ganzen Tag Bildschirmzeit eingespart',
 unlocked: totalHours >= 24,
 progress: '${totalHours.clamp(0, 24)}/24 Std.',
 ),
 (
-title: 'Zeit-Tresor-Sparer',
-desc: 'Mindestens einen Time-Lock-Tresor angelegt',
+title: '50 Stunden Offline-Profi',
+desc: '50 Stunden aktive Ruhezeit gesammelt',
+unlocked: totalHours >= 50,
+progress: '${totalHours.clamp(0, 50)}/50 Std.',
+),
+(
+title: '100 Stunden Zeit-Meister',
+desc: '100 Stunden Bildschirmzeit zurückgewonnen',
+unlocked: totalHours >= 100,
+progress: '${totalHours.clamp(0, 100)}/100 Std.',
+),
+(
+title: 'Erstes Offline-Ritual',
+desc: '1 persönliches Fokus- oder Feierabend-Ritual beendet',
+unlocked: completedRituals >= 1,
+progress: '${completedRituals.clamp(0, 1)}/1 Ritual',
+),
+(
+title: 'Ritual-Gewohnheit',
+desc: '5 Offline-Rituale erfolgreich durchgezogen',
+unlocked: completedRituals >= 5,
+progress: '${completedRituals.clamp(0, 5)}/5 Rituale',
+),
+(
+title: 'Gemeinsam AFK',
+desc: 'AFK-Tisch oder Buddy-Session gemeinsam genutzt',
+unlocked: hasGroup,
+progress: hasGroup ? '1/1 Aktiv' : '0/1 Aktiv',
+),
+(
+title: 'Erster Zeit-Tresor',
+desc: 'Ersten Time-Lock-Tresor angelegt',
 unlocked: activeVaults >= 1,
 progress: '${activeVaults.clamp(0, 1)}/1 Tresor',
 ),
 (
-title: 'TIME-Sammler',
-desc: '100 TIME durch aktive Pausen verdient',
+title: 'Tresor-Stratege',
+desc: '3 Time-Lock-Tresore parallel aufgebaut',
+unlocked: activeVaults >= 3,
+progress: '${activeVaults.clamp(0, 3)}/3 Tresore',
+),
+(
+title: 'Erste 10 TIME',
+desc: '10 TIME durch aktive Pausen verdient',
+unlocked: totalTimeEarned >= 10,
+progress: '${totalTimeEarned.toInt().clamp(0, 10)}/10 TIME',
+),
+(
+title: '100 TIME Sammler',
+desc: '100 TIME durch Pausen angespart',
 unlocked: totalTimeEarned >= 100,
 progress: '${totalTimeEarned.toInt().clamp(0, 100)}/100 TIME',
 ),
