@@ -1,4 +1,5 @@
 afk_history_*.db
+afk_mobile/android/key.properties
 afk_mobile/build/
 afk_mobile/.dart_tool/
 afk_mobile/libafk_chain.so
