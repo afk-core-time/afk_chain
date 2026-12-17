@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'services/app_state.dart';
 import 'services/node_bridge.dart';
 import 'ui/wallet_screen.dart';
 import 'ui/wellbeing_screen.dart';
@@ -13,7 +14,7 @@ State createState() => _AfkAppState();
 }
 class _AfkAppState extends State {
 final AfkNodeBridge _bridge = AfkNodeBridge();
-String? _walletAddress;
+AfkAppState? _appState;
 String? _activeMnemonic;
 int _selectedIndex = 0;
 File _backupFile() {
@@ -72,13 +73,13 @@ colorSchemeSeed: Colors.teal,
 useMaterial3: true,
 brightness: Brightness.dark,
 ),
-home: _walletAddress == null
+home: _appState == null
 ? _WalletAuthScreen(
 bridge: _bridge,
 backupFile: _backupFile(),
 onUnlocked: (address, mnemonic) {
 setState(() {
-_walletAddress = address;
+_appState = AfkAppState(walletAddress: address);
 _activeMnemonic = mnemonic;
 });
 },
@@ -96,8 +97,15 @@ onPressed: _showBackupSheet,
 ],
 ),
 body: [
-WalletScreen(bridge: _bridge, walletAddress: _walletAddress!, mnemonic: _activeMnemonic ?? ''),
-WellbeingScreen(bridge: _bridge),
+WalletScreen(
+bridge: _bridge,
+appState: _appState!,
+mnemonic: _activeMnemonic ?? '',
+),
+WellbeingScreen(
+bridge: _bridge,
+appState: _appState!,
+),
 ][_selectedIndex],
 bottomNavigationBar: NavigationBar(
 selectedIndex: _selectedIndex,

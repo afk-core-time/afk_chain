@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
+import '../services/app_state.dart';
 import '../services/node_bridge.dart';
-class WellbeingScreen extends StatefulWidget {
+class WellbeingScreen extends StatelessWidget {
 final AfkNodeBridge bridge;
-const WellbeingScreen({super.key, required this.bridge});
-@override
-State createState() => _WellbeingScreenState();
-}
-class _WellbeingScreenState extends State {
-int offlineEpochs = 16; // Aktueller Streak (4 Std.)
-int totalOfflineEpochs = 118; // Gesamte Offline-Epochen (29 Std. 30 Min.)
-double totalTimeEarned = 142.56000000; // Bisher verdientes TIME
-int unspentLazyClaims = 14;
-bool buddySessionActive = true;
-int activeVaults = 1;
-double get currentMultiplier {
+final AfkAppState appState;
+const WellbeingScreen({
+super.key,
+required this.bridge,
+required this.appState,
+});
+double _currentMultiplier(int offlineEpochs, bool buddySessionActive) {
 double base = 1.0;
 if (offlineEpochs >= 16) {
 base = 2.5;
@@ -33,6 +29,15 @@ return '$hours Std. $minutes Min.';
 }
 @override
 Widget build(BuildContext context) {
+return ListenableBuilder(
+listenable: appState,
+builder: (context, _) {
+final offlineEpochs = appState.offlineEpochs;
+final totalOfflineEpochs = appState.totalOfflineEpochs;
+final totalTimeEarned = appState.totalTimeEarned;
+final unspentLazyClaims = appState.unspentLazyClaims;
+final buddySessionActive = appState.buddySessionActive;
+final activeVaults = appState.activeVaults;
 final totalHours = (totalOfflineEpochs * 15) ~/ 60;
 final achievements = [
 (
@@ -52,6 +57,12 @@ title: '24h Bildschirmzeit gespart',
 desc: '24 Stunden gesamte Pause erreicht',
 unlocked: totalHours >= 24,
 progress: '${totalHours.clamp(0, 24)}/24 Std.',
+),
+(
+title: 'Zeit-Tresor-Sparer',
+desc: 'Mindestens einen Time-Lock-Tresor angelegt',
+unlocked: activeVaults >= 1,
+progress: '${activeVaults.clamp(0, 1)}/1 Tresor',
 ),
 (
 title: 'TIME-Sammler',
@@ -75,12 +86,14 @@ Text(
 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
 ),
 const SizedBox(height: 6),
-Text('VRF-Multiplikator: ${currentMultiplier.toStringAsFixed(1)}x (Max. 2,5x)'),
+Text(
+'VRF-Multiplikator: ${_currentMultiplier(offlineEpochs, buddySessionActive).toStringAsFixed(1)}x (Max. 2,5x)',
+),
 SwitchListTile(
 contentPadding: EdgeInsets.zero,
 title: const Text('AFK-Buddies Team-Session (+0,2x Bonus)'),
 value: buddySessionActive,
-onChanged: (v) => setState(() => buddySessionActive = v),
+onChanged: (v) => appState.setBuddySession(v),
 ),
 ],
 ),
@@ -93,11 +106,7 @@ title: Text('Lazy-Claim-Belege: $unspentLazyClaims Epochen gesammelt'),
 subtitle: const Text('0 Bytes Netzlast bis zum gebündelten Sammel-Claim'),
 trailing: FilledButton(
 onPressed: unspentLazyClaims > 0
-? () => setState(() {
-totalOfflineEpochs += unspentLazyClaims;
-totalTimeEarned += unspentLazyClaims * 0.32;
-unspentLazyClaims = 0;
-})
+? () => appState.claimLazyEpochs()
 : null,
 child: const Text('Claimen'),
 ),
@@ -212,6 +221,8 @@ color: a.unlocked ? Colors.tealAccent : Colors.grey,
 ),
 ),
 ],
+);
+},
 );
 }
 }
