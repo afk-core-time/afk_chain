@@ -218,7 +218,7 @@ Expanded(
 child: TextField(
 controller: _peerController,
 decoration: const InputDecoration(
-labelText: 'Desktop-Node Peer (IP:Port)',
+labelText: 'Bootstrap-Node Peer (IP:Port oder Domain)',
 border: OutlineInputBorder(),
 isDense: true,
 ),

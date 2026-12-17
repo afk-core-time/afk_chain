@@ -32,7 +32,7 @@ fn get_mobile_inbox() -> &'static Arc<Mutex<Vec<P2pWireMessage>>> {
 pub extern "C" fn afk_start_mobile_listener_ffi(port: u16) -> bool {
     let inbox = Arc::clone(get_mobile_inbox());
     *LISTENER_STARTED.get_or_init(|| {
-        let addr = format!("127.0.0.1:{}", port);
+        let addr = format!("0.0.0.0:{}", port);
         P2pNetwork::start_listener(addr, inbox).is_ok()
     })
 }
@@ -346,4 +346,14 @@ pub extern "C" fn afk_generate_stealth_address_ffi(mnemonic_ptr: *const c_char) 
     };
     let stealth = AfkWallet::create_stealth_output(&wallet.view_secret);
     CString::new(stealth.one_time_address).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_bootstrap_peers_ffi() -> *mut c_char {
+    let peers = serde_json::json!([
+        "seed1.afk-chain.org:9000",
+        "seed2.afk-chain.org:9000",
+        "127.0.0.1:9000"
+    ]);
+    CString::new(peers.to_string()).unwrap().into_raw()
 }
