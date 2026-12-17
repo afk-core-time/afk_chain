@@ -335,3 +335,15 @@ current_epoch: 0,
 };
 P2pNetwork::send_to_addr(peer_addr, &hello)
 }
+
+#[no_mangle]
+pub extern "C" fn afk_generate_stealth_address_ffi(mnemonic_ptr: *const c_char) -> *mut c_char {
+    let wallet = if mnemonic_ptr.is_null() {
+        AfkWallet::generate()
+    } else {
+        let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+        AfkWallet::from_mnemonic(phrase).unwrap_or_else(|_| AfkWallet::generate())
+    };
+    let stealth = AfkWallet::create_stealth_output(&wallet.view_secret);
+    CString::new(stealth.one_time_address).unwrap().into_raw()
+}

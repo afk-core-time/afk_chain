@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io';
+import 'dart:math';
 import 'package:ffi/ffi.dart';
 
 typedef _GenStrNative = ffi.Pointer<Utf8> Function();
@@ -41,6 +42,7 @@ class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
   late final _StartListenerDart? _startListener;
   late final _OneArgStrDart? _pollIncoming;
+  late final _OneArgStrDart? _genStealth;
   late final _EvalLazyDart? _evalLazyClaims;
   late final _GenStrDart? _genAddr;
   late final _GenStrDart? _genMnemonic;
@@ -75,6 +77,9 @@ class AfkNodeBridge {
             .asFunction();
         _pollIncoming = _lib
             .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_poll_incoming_tx_ffi')
+            .asFunction();
+        _genStealth = _lib
+            .lookup<ffi.NativeFunction<_OneArgStrNative>>('afk_generate_stealth_address_ffi')
             .asFunction();
         _evalLazyClaims = _lib
             .lookup<ffi.NativeFunction<_EvalLazyNative>>('afk_evaluate_lazy_claims_ffi')
@@ -115,6 +120,20 @@ class AfkNodeBridge {
       _lib = null;
       rustCoreConnected = false;
     }
+  }
+
+  String generateStealthAddress(String mnemonic) {
+    if (_genStealth != null && _freeStr != null) {
+      final mPtr = mnemonic.toNativeUtf8();
+      final resPtr = _genStealth(mPtr);
+      final addr = resPtr.toDartString();
+      calloc.free(mPtr);
+      _freeStr(resPtr);
+      if (addr.isNotEmpty) return addr;
+    }
+    final rnd = Random.secure();
+    final hexPart = List.generate(32, (i) => rnd.nextInt(16).toRadixString(16)).join();
+    return 'stealth_$hexPart';
   }
 
   bool startMobileListener({int port = 9005}) {
@@ -232,53 +251,50 @@ class AfkNodeBridge {
       calloc.free(pPtr);
       _freeStr(resPtr);
       if (raw.isEmpty) return null;
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      return {
-        'address': decoded['address'] as String,
-        'mnemonic': decoded['mnemonic'] as String,
-      };
-    }
-    try {
-      final decoded = jsonDecode(backupJson) as Map<String, dynamic>;
-      if (decoded.containsKey('fallback_b64')) {
-        final plain = utf8.decode(base64Decode(decoded['fallback_b64'] as String));
-        if (plain.startsWith('$password::')) {
-          final phrase = plain.substring(password.length + 2);
-          return {
-            'address': decoded['public_address'] as String,
-            'mnemonic': phrase,
-          };
-        }
-      }
-    } catch (e) {
-      return null;
-    }
-    return null;
-  }
-
-  int getVaultDurationEpochs(int months) {
-    if (_vaultEpochs != null) return _vaultEpochs(months);
-    return months * 2880;
-  }
-
-  bool connectToPeerNode(String peerAddr, String walletAddr) {
-    if (_p2pHandshake == null) return false;
-    final pAddr = peerAddr.toNativeUtf8();
-    final wAddr = walletAddr.toNativeUtf8();
-    final ok = _p2pHandshake(pAddr, wAddr);
-    calloc.free(pAddr);
-    calloc.free(wAddr);
-    return ok;
-  }
-
-  bool sendTimeViaP2p({
-    required String peerAddr,
-    required String mnemonic,
-    required String receiver,
-    required double amountTime,
-    required int nonce,
-  }) {
-  if (_p2pSendTx == null) return false;
+final decoded = jsonDecode(raw) as Map<String, dynamic>;
+return {
+'address': decoded['address'] as String,
+'mnemonic': decoded['mnemonic'] as String,
+};
+}
+try {
+final decoded = jsonDecode(backupJson) as Map<String, dynamic>;
+if (decoded.containsKey('fallback_b64')) {
+final plain = utf8.decode(base64Decode(decoded['fallback_b64'] as String));
+if (plain.startsWith('$password::')) {
+final phrase = plain.substring(password.length + 2);
+return {
+'address': decoded['public_address'] as String,
+'mnemonic': phrase,
+};
+}
+}
+} catch (e) {
+return null;
+}
+return null;
+}
+int getVaultDurationEpochs(int months) {
+if (_vaultEpochs != null) return _vaultEpochs(months);
+return months * 2880;
+}
+bool connectToPeerNode(String peerAddr, String walletAddr) {
+if (_p2pHandshake == null) return false;
+final pAddr = peerAddr.toNativeUtf8();
+final wAddr = walletAddr.toNativeUtf8();
+final ok = _p2pHandshake(pAddr, wAddr);
+calloc.free(pAddr);
+calloc.free(wAddr);
+return ok;
+}
+bool sendTimeViaP2p({
+required String peerAddr,
+required String mnemonic,
+required String receiver,
+required double amountTime,
+required int nonce,
+}) {
+if (_p2pSendTx == null) return false;
 final pAddr = peerAddr.toNativeUtf8();
 final mPtr = mnemonic.toNativeUtf8();
 final rAddr = receiver.toNativeUtf8();

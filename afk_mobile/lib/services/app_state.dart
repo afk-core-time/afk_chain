@@ -3,6 +3,34 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'node_bridge.dart';
+class VaultItem {
+final String id;
+final double amount;
+final int months;
+final int epochs;
+final String unlockDate;
+VaultItem({
+required this.id,
+required this.amount,
+required this.months,
+required this.epochs,
+required this.unlockDate,
+});
+Map<String, dynamic> toJson() => {
+'id': id,
+'amount': amount,
+'months': months,
+'epochs': epochs,
+'unlockDate': unlockDate,
+};
+factory VaultItem.fromJson(Map<String, dynamic> json) => VaultItem(
+id: (json['id'] as String?) ?? 'Tresor',
+amount: (json['amount'] as num?)?.toDouble() ?? 10.0,
+months: (json['months'] as num?)?.toInt() ?? 6,
+epochs: (json['epochs'] as num?)?.toInt() ?? 17280,
+unlockDate: (json['unlockDate'] as String?) ?? '',
+);
+}
 class TxRecord {
 final String type;
 final String title;
@@ -48,6 +76,7 @@ double totalTimeEarned = 100.0;
 int unspentLazyClaims = 14;
 bool buddySessionActive = true;
 List history = [];
+List vaults = [];
 static const int epochDurationSec = 15 * 60;
 int remainingEpochSeconds = epochDurationSec;
 bool isPauseTimerRunning = false;
@@ -86,6 +115,12 @@ final m = now.month.toString().padLeft(2, '0');
 final h = now.hour.toString().padLeft(2, '0');
 final min = now.minute.toString().padLeft(2, '0');
 return '$d.$m.${now.year} $h:$min';
+}
+String _unlockDateFormatted(int months) {
+final future = DateTime.now().add(Duration(days: months * 30));
+final d = future.day.toString().padLeft(2, '0');
+final m = future.month.toString().padLeft(2, '0');
+return '$d.$m.${future.year}';
 }
 void _checkIncomingTransactions() {
 if (bridge == null) return;
@@ -178,6 +213,12 @@ history = rawList
 .map((e) => TxRecord.fromJson(e as Map<String, dynamic>))
 .toList();
 }
+final rawVaults = data['vaults'] as List?;
+if (rawVaults != null) {
+vaults = rawVaults
+.map((e) => VaultItem.fromJson(e as Map<String, dynamic>))
+.toList();
+}
 } catch (e) {
 return;
 }
@@ -195,6 +236,7 @@ final data = {
 'unspentLazyClaims': unspentLazyClaims,
 'buddySessionActive': buddySessionActive,
 'history': history.map((e) => e.toJson()).toList(),
+'vaults': vaults.map((e) => e.toJson()).toList(),
 };
 _stateFile().writeAsStringSync(const JsonEncoder.withIndent('  ').convert(data));
 } catch (e) {
@@ -221,17 +263,28 @@ timestamp: _nowFormatted(),
 _save();
 notifyListeners();
 }
-void lockInVault(double amount, {int months = 6}) {
+void lockInVault(double amount, {int months = 6, int epochs = 17280}) {
 if (liquidTime < amount) return;
 liquidTime -= amount;
 lockedTime += amount;
 activeVaults += 1;
+final unlockDate = _unlockDateFormatted(months);
+vaults.insert(
+0,
+VaultItem(
+id: 'Tresor #$activeVaults',
+amount: amount,
+months: months,
+epochs: epochs,
+unlockDate: unlockDate,
+),
+);
 history.insert(
 0,
 TxRecord(
 type: 'vault',
 title: 'Time-Lock-Tresor ($months Monate)',
-subtitle: 'Gesperrt im Spar-Tresor #$activeVaults',
+subtitle: 'Freigabe am $unlockDate ($epochs Epochen)',
 amount: amount,
 isIncoming: false,
 timestamp: _nowFormatted(),

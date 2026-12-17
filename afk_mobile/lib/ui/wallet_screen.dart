@@ -5,128 +5,145 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../services/app_state.dart';
 import '../services/node_bridge.dart';
-
 class WalletScreen extends StatefulWidget {
-  final AfkNodeBridge bridge;
-  final AfkAppState appState;
-  final String mnemonic;
-
-  const WalletScreen({
-    super.key,
-    required this.bridge,
-    required this.appState,
-    required this.mnemonic,
-  });
-
-  @override
-  State<WalletScreen> createState() => _WalletScreenState();
+final AfkNodeBridge bridge;
+final AfkAppState appState;
+final String mnemonic;
+const WalletScreen({
+super.key,
+required this.bridge,
+required this.appState,
+required this.mnemonic,
+});
+@override
+State<WalletScreen> createState() => _WalletScreenState();
 }
-
 class _WalletScreenState extends State<WalletScreen> {
-  int selectedVaultMonths = 6;
-  bool peerConnected = false;
-
-  final _peerController = TextEditingController(text: '127.0.0.1:9000');
-  final _recipientController = TextEditingController();
-  final _amountController = TextEditingController(text: '10');
-
-  Future<void> _scanRecipientQr() async {
-    if (Platform.isLinux) {
-      final clip = await Clipboard.getData(Clipboard.kTextPlain);
-      final text = clip?.text?.trim() ?? '';
-      if (!mounted) return;
-      if (text.isNotEmpty) {
-        setState(() => _recipientController.text = text);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Adresse aus Zwischenablage eingefügt: $text')),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Linux-Desktop: Keine Kamera-API aktiv – kopiere eine Adresse in die Zwischenablage.'),
-          ),
-        );
-      }
-      return;
-    }
-
-    final scanned = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const _QrScannerPage()),
-    );
-    if (scanned != null && scanned.isNotEmpty && mounted) {
-      setState(() => _recipientController.text = scanned.trim());
-    }
-  }
-
-  void _showReceiveQrDialog() {
-    showDialog(
-      context: context,
-      builder: (ctx) => Dialog(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: SizedBox(
-            width: 240,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                  'TimeCoin (TIME) empfangen',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: QrImageView(
-                    data: widget.appState.walletAddress,
-                    version: QrVersions.auto,
-                    size: 200.0,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SelectableText(
-                  widget.appState.walletAddress,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 12),
-                ),
-                const SizedBox(height: 16),
-                TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
-                  child: const Text('Schließen'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  IconData _txIcon(String type) {
-    switch (type) {
-      case 'receive': return Icons.south_west; case 'claim':
-        return Icons.bolt;
-      case 'vault':
-        return Icons.lock;
-      default:
-        return Icons.north_east;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final sendAmount = double.tryParse(_amountController.text) ?? 10.0;
-    final feePreview = widget.bridge.previewTransferFees(sendAmount);
-    final lockEpochs = widget.bridge.getVaultDurationEpochs(selectedVaultMonths);
+int selectedVaultMonths = 6;
+bool peerConnected = false;
+final _peerController = TextEditingController(text: '127.0.0.1:9000');
+final _recipientController = TextEditingController();
+final _amountController = TextEditingController(text: '10');
+Future _scanRecipientQr() async {
+if (Platform.isLinux) {
+final clip = await Clipboard.getData(Clipboard.kTextPlain);
+final text = clip?.text?.trim() ?? '';
+if (!mounted) return;
+if (text.isNotEmpty) {
+setState(() => _recipientController.text = text);
+ScaffoldMessenger.of(context).showSnackBar(
+SnackBar(content: Text('Adresse aus Zwischenablage eingefügt: $text')),
+);
+} else {
+ScaffoldMessenger.of(context).showSnackBar(
+const SnackBar(
+content: Text('Linux-Desktop: Kopiere eine Adresse in die Zwischenablage.'),
+),
+);
+}
+return;
+}
+final scanned = await Navigator.of(context).push(
+MaterialPageRoute(builder: (ctx) => const _QrScannerPage()),
+);
+if (scanned != null && scanned.isNotEmpty && mounted) {
+setState(() => _recipientController.text = scanned.trim());
+}
+}
+void _showQrModal({required String title, required String address, String? subtitle}) {
+showDialog(
+context: context,
+builder: (ctx) => Dialog(
+child: Padding(
+padding: const EdgeInsets.all(20),
+child: SizedBox(
+width: 260,
+child: Column(
+mainAxisSize: MainAxisSize.min,
+children: [
+Text(
+title,
+style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+textAlign: TextAlign.center,
+),
+if (subtitle != null) ...[
+const SizedBox(height: 4),
+Text(
+subtitle,
+style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
+textAlign: TextAlign.center,
+),
+],
+const SizedBox(height: 16),
+Container(
+padding: const EdgeInsets.all(12),
+decoration: BoxDecoration(
+color: Colors.white,
+borderRadius: BorderRadius.circular(12),
+),
+child: QrImageView(
+data: address,
+version: QrVersions.auto,
+size: 200.0,
+),
+),
+const SizedBox(height: 12),
+SelectableText(
+address,
+textAlign: TextAlign.center,
+style: const TextStyle(fontSize: 12),
+),
+const SizedBox(height: 16),
+Row(
+mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+children: [
+TextButton.icon(
+onPressed: () {
+Clipboard.setData(ClipboardData(text: address));
+ScaffoldMessenger.of(context).showSnackBar(
+const SnackBar(content: Text('Adresse kopiert!')),
+);
+},
+icon: const Icon(Icons.copy, size: 16),
+label: const Text('Kopieren'),
+),
+TextButton(
+onPressed: () => Navigator.of(ctx).pop(),
+child: const Text('Schließen'),
+),
+],
+),
+],
+),
+),
+),
+),
+);
+}
+IconData _txIcon(String type) {
+switch (type) {
+case 'receive':
+return Icons.south_west;
+case 'claim':
+return Icons.bolt;
+case 'vault':
+return Icons.lock;
+default:
+return Icons.north_east;
+}
+}
+@override
+Widget build(BuildContext context) {
+final sendAmount = double.tryParse(_amountController.text) ?? 10.0;
+final feePreview = widget.bridge.previewTransferFees(sendAmount);
+final lockEpochs = widget.bridge.getVaultDurationEpochs(selectedVaultMonths);
 return ListenableBuilder(
 listenable: widget.appState,
-builder: (context, _) {
+builder: (context, child) {
 final liquidTime = widget.appState.liquidTime;
 final lockedTime = widget.appState.lockedTime;
 final history = widget.appState.history;
+final vaults = widget.appState.vaults;
 return ListView(
 padding: const EdgeInsets.all(16),
 children: [
@@ -160,15 +177,33 @@ SelectableText(
 'Eigene Adresse: ${widget.appState.walletAddress}',
 style: const TextStyle(fontSize: 12, color: Colors.grey),
 ),
+const SizedBox(height: 12),
+Text('Tresor-Gesamt: ${lockedTime.toStringAsFixed(4)} TIME'),
 const SizedBox(height: 10),
-Row(
-mainAxisAlignment: MainAxisAlignment.spaceBetween,
+Wrap(
+spacing: 8,
+runSpacing: 8,
 children: [
-Text('Tresor: ${lockedTime.toStringAsFixed(4)} TIME'),
 OutlinedButton.icon(
-onPressed: _showReceiveQrDialog,
+onPressed: () => _showQrModal(
+title: 'TimeCoin (TIME) empfangen',
+address: widget.appState.walletAddress,
+),
 icon: const Icon(Icons.qr_code_2),
 label: const Text('Empfangs-QR'),
+),
+FilledButton.tonalIcon(
+onPressed: () {
+final stealthAddr =
+widget.bridge.generateStealthAddress(widget.mnemonic);
+_showQrModal(
+title: 'Einmalige Stealth-Adresse',
+subtitle: 'Anonymes Empfangs-Tag (Privatsphäre-Schutz)',
+address: stealthAddr,
+);
+},
+icon: const Icon(Icons.visibility_off),
+label: const Text('Stealth-QR'),
 ),
 ],
 ),
@@ -222,7 +257,7 @@ Expanded(
 child: TextField(
 controller: _recipientController,
 decoration: const InputDecoration(
-labelText: 'Empfänger-Wallet-Adresse (afk1... oder QR)',
+labelText: 'Empfänger-Wallet-Adresse (afk1... oder stealth...)',
 border: OutlineInputBorder(),
 isDense: true,
 ),
@@ -240,7 +275,7 @@ const SizedBox(height: 8),
 TextField(
 controller: _amountController,
 keyboardType: TextInputType.number,
-onChanged: (_) => setState(() {}),
+onChanged: (val) => setState(() {}),
 decoration: const InputDecoration(
 labelText: 'Betrag in TIME',
 border: OutlineInputBorder(),
@@ -258,7 +293,7 @@ FilledButton.icon(
 onPressed: liquidTime >= sendAmount && sendAmount > 0
 ? () {
 final target = _recipientController.text.trim().isEmpty
-? 'stealth_demo_recipient_0001'
+? widget.bridge.generateStealthAddress(widget.mnemonic)
 : _recipientController.text.trim();
 final sent = widget.bridge.sendTimeViaP2p(
 peerAddr: _peerController.text.trim(),
@@ -306,13 +341,35 @@ onChanged: (v) => setState(() => selectedVaultMonths = v ?? 6),
 const SizedBox(width: 12),
 FilledButton.tonalIcon(
 onPressed: liquidTime >= 10.0
-? () => widget.appState.lockInVault(10.0, months: selectedVaultMonths)
+? () => widget.appState.lockInVault(
+10.0,
+months: selectedVaultMonths,
+epochs: lockEpochs,
+)
 : null,
 icon: const Icon(Icons.lock),
 label: Text('10 TIME ($lockEpochs Ep.)'),
 ),
 ],
 ),
+if (vaults.isNotEmpty) ...[
+const SizedBox(height: 10),
+...vaults.map(
+(v) => Card(
+color: Colors.teal.withValues(alpha: 0.1),
+margin: const EdgeInsets.only(bottom: 6),
+child: ListTile(
+dense: true,
+leading: const Icon(Icons.savings, color: Colors.tealAccent),
+title: Text(
+'${v.id} — ${v.amount.toStringAsFixed(2)} TIME (${v.months} Monate)',
+style: const TextStyle(fontWeight: FontWeight.w600),
+),
+subtitle: Text('Fällig am ${v.unlockDate} (${v.epochs} Epochen)'),
+),
+),
+),
+],
 const Divider(height: 28),
 Row(
 mainAxisAlignment: MainAxisAlignment.spaceBetween,
