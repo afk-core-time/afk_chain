@@ -223,10 +223,6 @@ title: Text(
 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
 ),
 subtitle: Text(appState.nextRankHint, style: const TextStyle(fontSize: 12)),
-trailing: Chip(
-avatar: const Icon(Icons.shield, size: 16, color: Colors.amber),
-label: Text('${appState.streakShields} Schild'),
-),
 ),
 ),
 const SizedBox(height: 12),

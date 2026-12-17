@@ -94,7 +94,6 @@ class AfkAppState extends ChangeNotifier {
 
   int todayOfflineEpochs = 0;
   int qualifiedDaysThisMonth = 0;
-  int streakShields = 0;
   double pool24hEstimate = 0.0;
   double pool30dEstimate = 0.0;
 
@@ -206,12 +205,6 @@ class AfkAppState extends ChangeNotifier {
   }
 
   String triggerTablePhonePeek() {
-    if (streakShields > 0) {
-      streakShields -= 1;
-      _save();
-      notifyListeners();
-      return 'Streak-Schild hat euren Tisch-Bonus (+0,2x) gerettet!';
-    }
     buddySessionActive = false;
     activeTableCode = null;
     tableParticipants = 1;
@@ -335,16 +328,7 @@ unspentLazyClaims += 1;
 todayOfflineEpochs += 1;
 if (todayOfflineEpochs == 8 && qualifiedDaysThisMonth < 30) {
 qualifiedDaysThisMonth += 1;
-if (qualifiedDaysThisMonth % 7 == 0) {
-streakShields += 1;
 }
-}
-_save();
-notifyListeners();
-}
-void useStreakShield() {
-if (streakShields <= 0) return;
-streakShields -= 1;
 _save();
 notifyListeners();
 }
@@ -364,7 +348,6 @@ unspentLazyClaims = (data['unspentLazyClaims'] as num?)?.toInt() ?? 0;
 buddySessionActive = (data['buddySessionActive'] as bool?) ?? false;
 todayOfflineEpochs = (data['todayOfflineEpochs'] as num?)?.toInt() ?? 0;
 qualifiedDaysThisMonth = (data['qualifiedDaysThisMonth'] as num?)?.toInt() ?? 0;
-streakShields = (data['streakShields'] as num?)?.toInt() ?? 0;
 activeTableCode = data['activeTableCode'] as String?;
 tableParticipants = (data['tableParticipants'] as num?)?.toInt() ?? 1;
 activeRitualName = (data['activeRitualName'] as String?) ?? 'Digitaler Feierabend (21:00 – 07:00)';
@@ -399,7 +382,6 @@ final data = {
 'buddySessionActive': buddySessionActive,
 'todayOfflineEpochs': todayOfflineEpochs,
 'qualifiedDaysThisMonth': qualifiedDaysThisMonth,
-'streakShields': streakShields,
 'activeTableCode': activeTableCode,
 'tableParticipants': tableParticipants,
 'activeRitualName': activeRitualName,
