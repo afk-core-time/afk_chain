@@ -42,7 +42,7 @@ impl NodeState {
             }
         }
         let mut wallet = AfkWallet::generate();
-        wallet.liquid_balance_micro = 100 * MICRO_UNIT;
+        wallet.liquid_balance_micro = 0;
         let state = Self {
             wallet,
             current_epoch: 0,

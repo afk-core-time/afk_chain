@@ -681,11 +681,7 @@ pub extern "C" fn afk_start_background_miner_ffi(
             .duration_since(UNIX_EPOCH)
 .map(|d| d.as_secs())
 .unwrap_or(0);
-let slot_duration = if rt.fast_test_mode.load(Ordering::Relaxed) {
-15u64
-} else {
-miner::MAINNET_EPOCH_SEC
-};
+let slot_duration = miner::MAINNET_EPOCH_SEC;
 let current_slot = now_sec / slot_duration;
 let remaining_sec = slot_duration - (now_sec % slot_duration);
 let (height, prev_hash, current_diff, last_slot) = {
@@ -781,4 +777,10 @@ let payload = serde_json::json!({
 "recent_blocks": recent_blocks
 });
 CString::new(payload.to_string()).unwrap().into_raw()
+}
+
+
+#[no_mangle]
+pub extern "C" fn afk_get_creator_wallet_ffi() -> *mut c_char {
+    CString::new(rewards::CREATOR_WALLET_ADDRESS).unwrap().into_raw()
 }

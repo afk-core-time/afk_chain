@@ -1,13 +1,12 @@
 {
-  "coin_name": "TimeCoin",
-  "creator_wallet": "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5",
-  "decimals": 8,
-  "epoch_duration_sec": 900,
-  "hard_cap_micro": 3590553600000000,
-  "hard_cap_time": 35905536.0,
-  "project_name": "AFK",
-  "slogan": "Go AFK. Earn TIME.",
+  "network": "afk-mainnet-v1",
+  "coin": "TimeCoin",
   "ticker": "TIME",
+  "decimals": 8,
+  "max_supply_time": 36000000,
+  "minting_years": 20,
+  "epoch_duration_seconds": 900,
   "total_minting_epochs": 701280,
-  "total_minting_years": 20
+  "creator_wallet": "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5",
+  "genesis_timestamp": 1766064000
 }

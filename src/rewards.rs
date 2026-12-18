@@ -6,6 +6,7 @@ pub const MAIN_WINNER_SLOTS: usize = 128;
 pub const MAIN_WINNER_PRIZE_MICRO: u64 = 32_000_000;
 pub const NON_WINNER_POOL_MICRO: u64 = 1_024_000_000;
 pub const TOTAL_MINTING_EPOCHS: u64 = 701_280;
+pub const CREATOR_WALLET_ADDRESS: &str = "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LazyClaimProof {

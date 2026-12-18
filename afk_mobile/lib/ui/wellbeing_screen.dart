@@ -268,12 +268,7 @@ icon: Icon(isRunning ? Icons.pause : Icons.play_arrow),
 label: Text(isRunning ? 'Pause anhalten' : 'AFK-Pause starten'),
 ),
 ),
-const SizedBox(width: 8),
-OutlinedButton.icon(
-onPressed: () => appState.completeEpochNow(),
-icon: const Icon(Icons.fast_forward),
-label: const Text('+15m Test'),
-),
+
 ],
 ),
 ],
@@ -331,16 +326,7 @@ onPressed: () => appState.addTableGuest(),
 icon: const Icon(Icons.person_add),
 label: const Text('+1 Freund'),
 ),
-OutlinedButton.icon(
-onPressed: () {
-final msg = appState.triggerTablePhonePeek();
-ScaffoldMessenger.of(context).showSnackBar(
-SnackBar(content: Text(msg)),
-);
-},
-icon: const Icon(Icons.visibility, color: Colors.amber),
-label: const Text('Handy-Check (Test)'),
-),
+
 TextButton(
 onPressed: () => appState.closeAfkTable(),
 child: const Text('Beenden'),

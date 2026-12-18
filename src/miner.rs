@@ -30,7 +30,7 @@ pub struct MicroBlock {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct MinerStats {
     pub running: bool,
-    pub fast_test_mode: bool,
+    
     pub miner_address: String,
     pub blocks_mined: u64,
     pub total_hashes: u64,
@@ -45,7 +45,7 @@ pub struct MinerStats {
 
 pub struct MinerRuntime {
     pub running: AtomicBool,
-    pub fast_test_mode: AtomicBool,
+    
     pub total_hashes: AtomicU64,
     pub state: Mutex<MinerStats>,
     pub mined_blocks: Mutex<Vec<MicroBlock>>,
@@ -55,7 +55,7 @@ impl MinerRuntime {
     pub fn new() -> Self {
         Self {
             running: AtomicBool::new(false),
-            fast_test_mode: AtomicBool::new(false),
+            
             total_hashes: AtomicU64::new(0),
             state: Mutex::new(MinerStats {
                 difficulty_bits: DEFAULT_DIFFICULTY_BITS,
