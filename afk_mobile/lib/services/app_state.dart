@@ -159,7 +159,7 @@ class AfkAppState extends ChangeNotifier {
 
 
   static const String defaultPeersJsonUrl =
-      String.fromEnvironment('AFK_PEERS_URL', defaultValue: 'https://raw.githubusercontent.com/DEIN-GITHUB-NAME/afk_chain/master/peers.json');
+      String.fromEnvironment('AFK_PEERS_URL', defaultValue: 'https://raw.githubusercontent.com/afk-core-time/afk_chain/master/peers.json');
 
   Future<void> _bootstrapFromGitHubPeers() async {
     if (bridge == null) return;
