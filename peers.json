@@ -1,0 +1,7 @@
+{
+  "network": "afk-mainnet-v1",
+  "updated_at": "2026-12-18",
+  "creator_wallet": "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5",
+  "how_to_join": "Betreibe einen dauerhaften AFK Full-Node (./afk_chain --mine) auf Port 9000/9005 und reiche deine öffentliche IP:Port per Pull Request in dieser Liste ein.",
+  "peers": []
+}

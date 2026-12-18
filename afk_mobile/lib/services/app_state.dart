@@ -145,6 +145,7 @@ class AfkAppState extends ChangeNotifier {
     if (bridge != null) {
       listenerActive = bridge!.startMobileListener(port: 9005);
       connectedSeedPeer = bridge!.autoConnectDnsSeeds(walletAddress);
+      _bootstrapFromGitHubPeers();
       _p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
         _checkIncomingTransactions();
         _pollNodeMinerStats();
@@ -156,12 +157,48 @@ class AfkAppState extends ChangeNotifier {
   }
 
 
+
+  static const String defaultPeersJsonUrl =
+      String.fromEnvironment('AFK_PEERS_URL', defaultValue: 'https://raw.githubusercontent.com/DEIN-GITHUB-NAME/afk_chain/master/peers.json');
+
+  Future<void> _bootstrapFromGitHubPeers() async {
+    if (bridge == null) return;
+    try {
+      final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+      final req = await client.getUrl(Uri.parse(defaultPeersJsonUrl));
+      final res = await req.close().timeout(const Duration(seconds: 3));
+      if (res.statusCode == 200) {
+        final body = await res.transform(utf8.decoder).join();
+        final decoded = jsonDecode(body);
+        if (decoded is Map<String, dynamic> && decoded['peers'] is List) {
+          for (final item in (decoded['peers'] as List)) {
+            if (item is Map<String, dynamic>) {
+              final addr = (item['multiaddr'] ?? '').toString().trim();
+              if (addr.isNotEmpty) {
+                final ok = bridge!.connectToPeerNode(addr, walletAddress);
+                if (ok) {
+                  connectedSeedPeer = addr;
+                  notifyListeners();
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+      client.close(force: true);
+    } catch (_) {
+      // Offline-First: Fehler beim Abruf blockieren niemals die App
+    }
+  }
+
   void reconnectP2pMesh() {
     if (bridge == null) return;
     if (!listenerActive) {
       listenerActive = bridge!.startMobileListener(port: 9005);
     }
     connectedSeedPeer = bridge!.autoConnectDnsSeeds(walletAddress);
+    _bootstrapFromGitHubPeers();
     notifyListeners();
   }
 
