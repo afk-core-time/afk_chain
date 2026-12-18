@@ -83,8 +83,10 @@ flutter build apk --release --target-platform android-arm64
 Überprüfe vor der Installation die kryptografische Integrität der Release-Dateien:
 
 ```text
-eef738f67fc79dcf717ef5796e9118b336361822aaa4e01cf4ab361149593aa0  AFK_Mobile_v1.0.0_Mainnet.apk
 a6ceae5d733f5c2c4eff33144ee2004eb5dd4c91bdea1ac77d07314397d07f0f  afk_chain-linux-x86_64
+28f14deb56af34bdf0a836801669caab5872012bcaf88a3b961575c66650063f  afk_chain-windows-x86_64.exe
+f6ee0806bc08ff7a64a71759e4c5e82ae9322a42b5ece19d14974bb8ffc5c314  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
+eef738f67fc79dcf717ef5796e9118b336361822aaa4e01cf4ab361149593aa0  AFK_Mobile_v1.0.0_Mainnet.apk
 9f47ef582854365ce7cdbdd14369365719819889a3aa44c4db7b395e67f2f99f  genesis.json
 ```
 
