@@ -30,8 +30,8 @@ Eine dezentrale, energieeffiziente Zero-Backend P2P-Blockchain und Digital-Wellb
 | **Coin / Ticker** | TimeCoin (`TIME`) |
 | **Maximaler Supply** | `35.905.536 TIME` (hart gedeckelt) |
 | **Emissionszeitraum** | `20 Jahre` (`701.280 Epochen` à `15 Minuten`) |
-| **Aufteilung** | `85 %` Proof-of-AFK (Smartphones) · max. `15 %` Full-Node PoW-Pool |
-| **Node Block-Reward** | `2,00 TIME` (Jahre 1–4), 4-Jahres-Halving alle `140.256 Epochen` |
+| **Aufteilung** | `80 %` Proof-of-AFK (`28.724.428,8 TIME`) · `20 %` Full-Node PoW (`7.181.107,2 TIME`) |
+| **Node Block-Reward** | `26,4258 TIME` (Jahre 1–4), 4-Jahres-Halving alle `140.256 Epochen` |
 | **P2P-Transport** | `AES-256-GCM` (`AFK_ENC_V1`), `64 KB` DoS-Limit, UDP NAT-Hole-Punching |
 | **Creator-Wallet** | `afk1c4829a5615124c1f8702615fccdb97cd41f61fd5` |
 

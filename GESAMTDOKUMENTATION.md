@@ -1,6 +1,6 @@
 # AFK — TimeCoin (TIME)
 ## Gesamtkonzept, Architektur, Betriebsanleitung & Vollständiger Quellcode
-**Version:** v0.2.0 | **Stand:** 18. Dezember 2026 | **Creator-Wallet:** `afk1c4829a5615124c1f8702615fccdb97cd41f61fd5`
+**Version:** v1.0.0 | **Stand:** 18. Dezember 2026 | **Creator-Wallet:** `afk1c4829a5615124c1f8702615fccdb97cd41f61fd5`
 
 ---
 
