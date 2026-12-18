@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import '../services/app_state.dart';
 import '../services/node_bridge.dart';
 
@@ -63,6 +66,78 @@ class _SocialScreenState extends State<SocialScreen> {
     );
   }
 
+  void _showQrDialog({
+    required String title,
+    required String subtitle,
+    required String payload,
+  }) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                subtitle,
+                style: const TextStyle(fontSize: 12.5, color: Colors.grey),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: QrImageView(
+                  data: payload,
+                  version: QrVersions.auto,
+                  size: 220,
+                  backgroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: payload));
+              Navigator.of(ctx).pop();
+              _snack('Code in Zwischenablage kopiert!');
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Kopieren'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Fertig'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<String?> _scanQrOrClipboard(String scanTitle) async {
+    if (Platform.isLinux) {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim() ?? '';
+      if (text.isEmpty && mounted) {
+        _snack('Linux-Desktop: Kopiere den QR-Inhalt in die Zwischenablage.', isError: true);
+      }
+      return text.isEmpty ? null : text;
+    }
+
+    return Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (ctx) => _SocialQrScannerPage(title: scanTitle),
+      ),
+    );
+  }
+
   void _createTable() {
     final stake = double.tryParse(_stakeCtrl.text.replaceAll(',', '.')) ?? 5.0;
     final epochs = int.tryParse(_epochsCtrl.text) ?? 8;
@@ -73,11 +148,25 @@ class _SocialScreenState extends State<SocialScreen> {
     );
     if (session != null) {
       setState(() {
-        _lastCreatedTableJson = const JsonEncoder.withIndent('  ').convert(session);
+        _lastCreatedTableJson = jsonEncode(session);
         _joinTableCtrl.clear();
       });
       _snack('AFK-Einsatz-Tisch ${session['table_id']} aktiv!');
     }
+  }
+
+  Future<void> _scanAndJoinTable() async {
+    final raw = await _scanQrOrClipboard('AFK-Einsatz-Tisch QR scannen');
+    if (raw == null || !mounted) return;
+    _joinTableCtrl.text = raw;
+    _createTable();
+  }
+
+  Future<void> _scanFriendAddress() async {
+    final raw = await _scanQrOrClipboard('Freundes-Adresse scannen');
+    if (raw == null || !mounted) return;
+    widget.appState.addTableFriendAddress(raw);
+    _snack('Mitspieler per QR hinzugefügt!');
   }
 
   void _generateMyProof() {
@@ -86,107 +175,135 @@ class _SocialScreenState extends State<SocialScreen> {
       _nicknameCtrl.text,
     );
     if (proof != null) {
-      final pretty = const JsonEncoder.withIndent('  ').convert(proof);
-      setState(() => _myLatestProofJson = pretty);
-      Clipboard.setData(ClipboardData(text: pretty));
-      _snack('Wochen-Score mit Ed25519 signiert & in Zwischenablage kopiert!');
+      final compact = jsonEncode(proof);
+      setState(() => _myLatestProofJson = compact);
+      Clipboard.setData(ClipboardData(text: compact));
+      _snack('Wochen-Score signiert! Du kannst jetzt deinen Liga-QR anzeigen.');
     } else {
       _snack('Signatur fehlgeschlagen – prüfe den Wallet-Seed.', isError: true);
     }
   }
 
-  void _importFriendProof() {
-    final ok = widget.appState.importAndVerifyFriendScore(_importProofCtrl.text);
+  void _importFriendProof([String? directPayload]) {
+    final payload = directPayload ?? _importProofCtrl.text;
+    final ok = widget.appState.importAndVerifyFriendScore(payload);
     if (ok) {
       _importProofCtrl.clear();
       _snack('Freundes-Score kryptografisch verifiziert & zur Liga hinzugefügt!');
     } else {
-      _snack('Ungültige Signatur oder fehlerhaftes Proof-JSON!', isError: true);
+      _snack('Ungültige Signatur oder fehlerhafter QR-Code!', isError: true);
     }
+  }
+
+  Future<void> _scanFriendProof() async {
+    final raw = await _scanQrOrClipboard('Freundes-Liga QR scannen');
+    if (raw == null || !mounted) return;
+    _importFriendProof(raw);
   }
 
   @override
   Widget build(BuildContext context) {
     final state = widget.appState;
     final weekId = state.currentWeekId();
-return ListView(
-padding: const EdgeInsets.all(16),
-children: [
-Card(
-child: Padding(
-padding: const EdgeInsets.all(16),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-Row(
-children: [
-const Icon(Icons.table_restaurant, color: Colors.amberAccent),
-const SizedBox(width: 8),
-const Expanded(
-child: Text(
-'AFK-Einsatz-Tisch (Commitment)',
-style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-),
-),
-if (state.activeTableCode != null)
-Chip(
-label: Text(state.activeTableCode!),
-backgroundColor: Colors.teal.withValues(alpha: 0.25),
-),
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.table_restaurant, color: Colors.amberAccent),
+                    const SizedBox(width: 8),
+                    const Expanded(
+                      child: Text(
+                        'AFK-Einsatz-Tisch (Commitment)',
+                        style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    if (state.activeTableCode != null)
+                      Chip(
+                        label: Text(state.activeTableCode!),
+                        backgroundColor: Colors.teal.withValues(alpha: 0.25),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Legt gemeinsam einen TIME-Einsatz fest. Wer vor Ablauf der Epochen entsperrt, signiert eine faire Aufteilung an alle Mitspieler.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.grey),
+                ),
+                const SizedBox(height: 14),
+                if (state.activeTableCode == null) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _stakeCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Einsatz (TIME)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _epochsCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Dauer (Epochen à 15m)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _joinTableCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Tisch-Einladung (QR scannen oder einfügen)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        tooltip: 'Tisch-QR scannen',
+                        onPressed: _scanAndJoinTable,
+                        icon: const Icon(Icons.qr_code_scanner),
+                        ),
 ],
-),
-const SizedBox(height: 6),
-const Text(
-'Legt gemeinsam einen TIME-Einsatz fest. Wer vor Ablauf der Epochen entsperrt, signiert eine faire Aufteilung an alle anderen Mitspieler.',
-style: TextStyle(fontSize: 12.5, color: Colors.grey),
-),
-const SizedBox(height: 14),
-if (state.activeTableCode == null) ...[
-Row(
-children: [
-Expanded(
-child: TextField(
-controller: _stakeCtrl,
-keyboardType: const TextInputType.numberWithOptions(decimal: true),
-decoration: const InputDecoration(
-labelText: 'Einsatz (TIME)',
-border: OutlineInputBorder(),
-isDense: true,
-),
-),
-),
-const SizedBox(width: 10),
-Expanded(
-child: TextField(
-controller: _epochsCtrl,
-keyboardType: TextInputType.number,
-decoration: const InputDecoration(
-labelText: 'Dauer (Epochen à 15m)',
-border: OutlineInputBorder(),
-isDense: true,
-),
-),
-),
-],
-),
-const SizedBox(height: 10),
-TextField(
-controller: _joinTableCtrl,
-maxLines: 2,
-decoration: const InputDecoration(
-labelText: 'Optional: Tisch-JSON vom Host einfügen zum Beitreten',
-border: OutlineInputBorder(),
-isDense: true,
-),
 ),
 const SizedBox(height: 12),
-SizedBox(
-width: double.infinity,
+Row(
+children: [
+Expanded(
 child: FilledButton.icon(
 onPressed: _createTable,
 icon: const Icon(Icons.add_circle_outline),
-label: const Text('Einsatz-Tisch starten / beitreten'),
+label: const Text('Tisch starten / beitreten'),
 ),
+),
+const SizedBox(width: 8),
+OutlinedButton.icon(
+onPressed: _scanAndJoinTable,
+icon: const Icon(Icons.qr_code_scanner, size: 18),
+label: const Text('QR-Join'),
+),
+],
 ),
 ] else ...[
 Container(
@@ -223,7 +340,13 @@ isDense: true,
 ),
 ),
 ),
-const SizedBox(width: 8),
+const SizedBox(width: 6),
+IconButton.filledTonal(
+tooltip: 'Freundes-QR scannen',
+onPressed: _scanFriendAddress,
+icon: const Icon(Icons.qr_code_scanner),
+),
+const SizedBox(width: 6),
 FilledButton.tonal(
 onPressed: () {
 state.addTableFriendAddress(_friendAddrCtrl.text);
@@ -254,13 +377,14 @@ spacing: 8,
 runSpacing: 8,
 children: [
 if (_lastCreatedTableJson != null)
-OutlinedButton.icon(
-onPressed: () {
-Clipboard.setData(ClipboardData(text: _lastCreatedTableJson!));
-_snack('Tisch-Einladungs-JSON kopiert!');
-},
-icon: const Icon(Icons.copy, size: 16),
-label: const Text('Einladung kopieren'),
+FilledButton.tonalIcon(
+onPressed: () => _showQrDialog(
+title: 'Tisch-Einladung (${state.activeTableCode})',
+subtitle: 'Freunde scannen diesen QR-Code, um dem Einsatz-Tisch beizutreten.',
+payload: _lastCreatedTableJson!,
+),
+icon: const Icon(Icons.qr_code, size: 18),
+label: const Text('Einladungs-QR'),
 ),
 FilledButton.icon(
 style: FilledButton.styleFrom(backgroundColor: Colors.deepOrange),
@@ -271,7 +395,7 @@ _snack('Penalty-Transaktion signiert & verbucht!');
 }
 },
 icon: const Icon(Icons.gavel, size: 16),
-label: const Text('Handy genutzt (Penalty signieren)'),
+label: const Text('Handy genutzt (Penalty)'),
 ),
 TextButton(
 onPressed: state.leaveStakeTable,
@@ -320,7 +444,7 @@ style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
 ),
 const SizedBox(height: 6),
 const Text(
-'Teile deinen Ed25519-signierten Wochen-Nachweis mit Freunden. Jeder importierte Score wird lokal kryptografisch auf Echtheit geprüft.',
+'Zeige deinen Ed25519-signierten Wochen-QR oder scanne Freunde – jeder Score wird lokal kryptografisch geprüft.',
 style: TextStyle(fontSize: 12.5, color: Colors.grey),
 ),
 const SizedBox(height: 14),
@@ -340,54 +464,63 @@ const SizedBox(width: 8),
 FilledButton.icon(
 onPressed: _generateMyProof,
 icon: const Icon(Icons.verified_user, size: 18),
-label: const Text('Score signieren'),
+label: const Text('Signieren'),
 ),
 ],
 ),
 if (_myLatestProofJson != null) ...[
 const SizedBox(height: 10),
-Container(
+SizedBox(
 width: double.infinity,
-padding: const EdgeInsets.all(10),
-decoration: BoxDecoration(
-color: Colors.teal.withValues(alpha: 0.12),
-borderRadius: BorderRadius.circular(8),
+child: OutlinedButton.icon(
+onPressed: () => _showQrDialog(
+title: 'Mein Wochen-Proof ($weekId)',
+subtitle: 'Freunde scannen diesen QR-Code für die verifizierte Rangliste.',
+payload: _myLatestProofJson!,
 ),
-child: Column(
-crossAxisAlignment: CrossAxisAlignment.start,
-children: [
-const Text(
-'Dein signierter Proof (bereits in Zwischenablage):',
-style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.tealAccent),
-),
-const SizedBox(height: 4),
-SelectableText(
-_myLatestProofJson!,
-maxLines: 5,
-style: const TextStyle(fontFamily: 'monospace', fontSize: 10.5),
-),
-],
+icon: const Icon(Icons.qr_code_2),
+label: const Text('Meinen Liga-QR anzeigen'),
 ),
 ),
 ],
 const Divider(height: 24),
-TextField(
+Row(
+children: [
+Expanded(
+child: TextField(
 controller: _importProofCtrl,
-maxLines: 3,
 decoration: const InputDecoration(
-labelText: 'Freundes-Proof (JSON) einfügen & verifizieren',
+labelText: 'Freundes-Proof (QR scannen oder JSON)',
 border: OutlineInputBorder(),
 isDense: true,
 ),
 ),
-const SizedBox(height: 8),
-SizedBox(
-width: double.infinity,
-child: FilledButton.tonalIcon(
-onPressed: _importFriendProof,
-icon: const Icon(Icons.fact_check),
-label: const Text('Signatur prüfen & in Rangliste aufnehmen'),
 ),
+const SizedBox(width: 8),
+IconButton.filledTonal(
+tooltip: 'Freundes-Proof QR scannen',
+onPressed: _scanFriendProof,
+icon: const Icon(Icons.qr_code_scanner),
+),
+],
+),
+const SizedBox(height: 8),
+Row(
+children: [
+Expanded(
+child: FilledButton.tonalIcon(
+onPressed: _scanFriendProof,
+icon: const Icon(Icons.qr_code_scanner),
+label: const Text('Freund per QR scannen'),
+),
+),
+const SizedBox(width: 8),
+OutlinedButton.icon(
+onPressed: () => _importFriendProof(),
+icon: const Icon(Icons.fact_check, size: 18),
+label: const Text('Text prüfen'),
+),
+],
 ),
 const SizedBox(height: 16),
 const Text(
@@ -444,6 +577,34 @@ style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.tealAccent),
 ),
 ),
 ],
+);
+}
+}
+class _SocialQrScannerPage extends StatefulWidget {
+final String title;
+const _SocialQrScannerPage({required this.title});
+@override
+State<_SocialQrScannerPage> createState() => _SocialQrScannerPageState();
+}
+class _SocialQrScannerPageState extends State<_SocialQrScannerPage> {
+bool _handled = false;
+@override
+Widget build(BuildContext context) {
+return Scaffold(
+appBar: AppBar(title: Text(widget.title)),
+body: MobileScanner(
+onDetect: (capture) {
+if (_handled) return;
+for (final barcode in capture.barcodes) {
+final value = barcode.rawValue;
+if (value != null && value.trim().isNotEmpty) {
+_handled = true;
+Navigator.of(context).pop(value.trim());
+break;
+}
+}
+},
+),
 );
 }
 }
