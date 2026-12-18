@@ -51,6 +51,13 @@ typedef _SignWeeklyScoreDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi
 typedef _VerifyWeeklyScoreNative = ffi.Bool Function(ffi.Pointer<Utf8>);
 typedef _VerifyWeeklyScoreDart = bool Function(ffi.Pointer<Utf8>);
 
+
+typedef _StartMinerNative = ffi.Bool Function(ffi.Pointer<Utf8>, ffi.Uint8);
+typedef _StartMinerDart = bool Function(ffi.Pointer<Utf8>, int);
+
+typedef _StopMinerNative = ffi.Bool Function();
+typedef _StopMinerDart = bool Function();
+
 class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
   late final _StartListenerDart? _startListener;
@@ -73,6 +80,10 @@ class AfkNodeBridge {
   late final _SignTablePenaltyDart? _signTablePenalty;
   late final _SignWeeklyScoreDart? _signWeeklyScore;
   late final _VerifyWeeklyScoreDart? _verifyWeeklyScore;
+  
+  late final _StartMinerDart? _startMiner;
+  late final _StopMinerDart? _stopMiner;
+  late final _GenStrDart? _getMinerStats;
   bool rustCoreConnected = false;
 
   AfkNodeBridge() {
@@ -149,6 +160,17 @@ class AfkNodeBridge {
         _verifyWeeklyScore = _lib
             .lookup<ffi.NativeFunction<_VerifyWeeklyScoreNative>>('afk_verify_weekly_score_ffi')
             .asFunction();
+
+        _startMiner = _lib
+            .lookup<ffi.NativeFunction<_StartMinerNative>>('afk_start_background_miner_ffi')
+            .asFunction();
+        _stopMiner = _lib
+            .lookup<ffi.NativeFunction<_StopMinerNative>>('afk_stop_background_miner_ffi')
+            .asFunction();
+        _getMinerStats = _lib
+            .lookup<ffi.NativeFunction<_GenStrNative>>('afk_get_miner_stats_ffi')
+            .asFunction();
+
 
         rustCoreConnected = true;
       }
@@ -461,6 +483,39 @@ return {
       }
     }
     return false;
+  }
+
+
+  bool startBackgroundMiner({required String minerAddress, int difficultyBits = 18}) {
+    if (_startMiner != null) {
+      final addrPtr = minerAddress.toNativeUtf8();
+      try {
+        return _startMiner(addrPtr, difficultyBits);
+      } finally {
+        calloc.free(addrPtr);
+      }
+    }
+    return false;
+  }
+
+  bool stopBackgroundMiner() {
+    if (_stopMiner != null) {
+      return _stopMiner();
+    }
+    return false;
+  }
+
+  Map<String, dynamic>? getMinerStats() {
+    if (_getMinerStats != null && _freeStr != null) {
+      final resPtr = _getMinerStats();
+      final jsonStr = resPtr.toDartString();
+      _freeStr(resPtr);
+      final decoded = jsonDecode(jsonStr);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      }
+    }
+    return null;
   }
 
 }

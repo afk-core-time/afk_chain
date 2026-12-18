@@ -1,4 +1,5 @@
 use crate::block::Block;
+use crate::miner::MicroBlock;
 use crate::transaction::Transaction;
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
@@ -65,6 +66,9 @@ pub enum P2pWireMessage {
     },
     LazyClaim {
         claim: LazyClaimProof,
+    },
+    MinedMicroBlock {
+        block: MicroBlock,
     },
     PunchRequest {
         requester_id: String,

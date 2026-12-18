@@ -3,6 +3,7 @@
 pub mod achievements;
 pub mod block;
 pub mod consensus;
+pub mod miner;
 pub mod network;
 pub mod rewards;
 pub mod social;
@@ -18,6 +19,7 @@ use rewards::{
 };
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use wallet::{AfkWallet, EncryptedWalletBackup, LockDurationMonths};
@@ -88,6 +90,37 @@ pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *m
                         "sender": format!("Epoche #{}", block.epoch),
                         "amount_time": amount_time,
                         "epoch": block.epoch
+                    }));
+                }
+            }
+            P2pWireMessage::MinedMicroBlock { block } => {
+                if miner::verify_micro_block(&block, false) {
+                    let rt = get_miner_runtime();
+                    if let Ok(mut st) = rt.state.lock() {
+                        if block.epoch_slot >= st.last_mined_slot && block.height > st.current_height {
+                            st.current_height = block.height;
+                            st.last_mined_slot = block.epoch_slot;
+                            st.last_block_hash = block.block_hash.clone();
+                            st.current_reward_micro = miner::calculate_node_block_reward_micro(block.height);
+                        }
+                    }
+                    let wire = P2pWireMessage::MinedMicroBlock { block: block.clone() };
+                for target in ["127.0.0.1:9000", "127.0.0.1:9005"] {
+                    let _ = P2pNetwork::send_to_addr(target, &wire);
+                }
+                if let Ok(mut list) = rt.mined_blocks.lock() {
+                        if !list.iter().any(|b| b.block_hash == block.block_hash) {
+                            list.insert(0, block.clone());
+                            if list.len() > 25 {
+                                list.truncate(25);
+                            }
+                        }
+                    }
+                    events.push(serde_json::json!({
+                        "kind": "pow_peer_block",
+                        "sender": block.miner_address,
+                        "amount_time": 0.0,
+                        "epoch": block.height
                     }));
                 }
             }
@@ -595,4 +628,157 @@ pub extern "C" fn afk_verify_weekly_score_ffi(proof_json_ptr: *const c_char) -> 
         return false;
     };
     social::verify_weekly_score_proof(&proof)
+}
+
+
+
+// --- v0.5.0: Full-Node Micro-Block Mining FFI (15-Minuten-Epochen-Slot & 36M Supply-Cap) ---
+
+static MINER_RUNTIME: OnceLock<Arc<miner::MinerRuntime>> = OnceLock::new();
+
+fn get_miner_runtime() -> &'static Arc<miner::MinerRuntime> {
+    MINER_RUNTIME.get_or_init(|| Arc::new(miner::MinerRuntime::new()))
+}
+
+#[no_mangle]
+pub extern "C" fn afk_start_background_miner_ffi(
+    miner_addr_ptr: *const c_char,
+    difficulty_bits: u8,
+) -> bool {
+    let miner_addr = if miner_addr_ptr.is_null() {
+        "afk1_node".to_string()
+    } else {
+        unsafe { CStr::from_ptr(miner_addr_ptr) }
+            .to_str()
+            .unwrap_or("afk1_node")
+            .to_string()
+    };
+
+    let rt = Arc::clone(get_miner_runtime());
+    let diff = difficulty_bits.clamp(8, 24);
+
+    if let Ok(mut st) = rt.state.lock() {
+        st.miner_address = miner_addr.clone();
+        st.difficulty_bits = diff;
+        st.current_reward_micro = miner::calculate_node_block_reward_micro(st.current_height);
+        if st.last_block_hash.is_empty() {
+            st.last_block_hash =
+                "0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        }
+    }
+
+    if rt.running.swap(true, Ordering::SeqCst) {
+        return true;
+    }
+
+    if let Ok(mut st) = rt.state.lock() {
+        st.running = true;
+    }
+
+    std::thread::spawn(move || {
+        while rt.running.load(Ordering::Relaxed) {
+            let now_sec = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+.map(|d| d.as_secs())
+.unwrap_or(0);
+let slot_duration = if rt.fast_test_mode.load(Ordering::Relaxed) {
+15u64
+} else {
+miner::MAINNET_EPOCH_SEC
+};
+let current_slot = now_sec / slot_duration;
+let remaining_sec = slot_duration - (now_sec % slot_duration);
+let (height, prev_hash, current_diff, last_slot) = {
+let mut st = rt.state.lock().unwrap();
+st.seconds_until_next_slot = remaining_sec;
+st.current_reward_micro = miner::calculate_node_block_reward_micro(st.current_height);
+(
+st.current_height + 1,
+st.last_block_hash.clone(),
+st.difficulty_bits,
+st.last_mined_slot,
+)
+};
+// Strikt maximal 1 Micro-Block pro Epochen-Slot (verhindert Über-Emission!)
+if current_slot <= last_slot {
+std::thread::sleep(std::time::Duration::from_millis(500));
+continue;
+}
+let inbox_count = get_mobile_inbox()
+.lock()
+.map(|v| v.len() as u64)
+.unwrap_or(0);
+let relayed = inbox_count.max(1);
+let root = miner::compute_payload_root(&[format!(
+"slot:{current_slot}:height:{height}:relayed:{relayed}:miner:{miner_addr}"
+)]);
+if let Some(block) = miner::mine_micro_block(
+current_slot,
+height,
+&prev_hash,
+&root,
+&miner_addr,
+current_diff,
+relayed,
+250_000,
+Some(&rt.total_hashes),
+) {
+if let Ok(mut st) = rt.state.lock() {
+st.blocks_mined += 1;
+st.current_height = block.height;
+st.last_mined_slot = block.epoch_slot;
+st.total_earned_micro += block.reward_micro;
+st.current_reward_micro = miner::calculate_node_block_reward_micro(block.height);
+st.last_block_hash = block.block_hash.clone();
+st.total_hashes = rt.total_hashes.load(Ordering::Relaxed);
+}
+if let Ok(mut list) = rt.mined_blocks.lock() {
+list.insert(0, block);
+if list.len() > 25 {
+list.truncate(25);
+}
+}
+} else {
+if let Ok(mut st) = rt.state.lock() {
+st.total_hashes = rt.total_hashes.load(Ordering::Relaxed);
+}
+std::thread::yield_now();
+}
+}
+if let Ok(mut st) = rt.state.lock() {
+st.running = false;
+}
+});
+true
+}
+#[no_mangle]
+pub extern "C" fn afk_stop_background_miner_ffi() -> bool {
+let rt = get_miner_runtime();
+rt.running.store(false, Ordering::SeqCst);
+if let Ok(mut st) = rt.state.lock() {
+st.running = false;
+}
+true
+}
+#[no_mangle]
+pub extern "C" fn afk_get_miner_stats_ffi() -> *mut c_char {
+let rt = get_miner_runtime();
+let total_hashes = rt.total_hashes.load(Ordering::Relaxed);
+let mut snapshot = rt
+.state
+.lock()
+.map(|s| s.clone())
+.unwrap_or_default();
+snapshot.total_hashes = total_hashes;
+snapshot.running = rt.running.load(Ordering::Relaxed);
+let recent_blocks = rt
+.mined_blocks
+.lock()
+.map(|b| b.clone())
+.unwrap_or_default();
+let payload = serde_json::json!({
+"stats": snapshot,
+"recent_blocks": recent_blocks
+});
+CString::new(payload.to_string()).unwrap().into_raw()
 }

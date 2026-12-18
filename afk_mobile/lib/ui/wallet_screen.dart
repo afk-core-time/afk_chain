@@ -247,6 +247,78 @@ const SnackBar(content: Text('P2P-Mesh nach aktiven Nutzern durchsucht.')),
 ],
 ),
 ),
+
+const SizedBox(height: 12),
+Card(
+child: Padding(
+padding: const EdgeInsets.all(14),
+child: Column(
+crossAxisAlignment: CrossAxisAlignment.start,
+children: [
+Row(
+children: [
+const Icon(Icons.memory, color: Colors.amberAccent),
+const SizedBox(width: 8),
+const Expanded(
+child: Text(
+'Full-Node PoW-Mining',
+style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+),
+),
+Switch(
+value: widget.appState.nodeMinerRunning,
+onChanged: (val) => widget.appState.toggleNodeMiner(val),
+),
+],
+),
+Text(
+'Versiegelt 1 Micro-Block pro 15-Min.-Epoche (${widget.appState.nodeCurrentRewardTime.toStringAsFixed(2)} TIME Reward · Halving alle 4 J. · 36M Cap).',
+style: TextStyle(fontSize: 12, color: Colors.grey),
+),
+const SizedBox(height: 10),
+Wrap(
+spacing: 12,
+runSpacing: 6,
+children: [
+Chip(
+label: Text('Hashrate: ${widget.appState.nodeHashrateKhs.toStringAsFixed(1)} kH/s', style: const TextStyle(fontSize: 11.5)),
+),
+Chip(
+label: Text('Blöcke: ${widget.appState.nodeBlocksMined}', style: const TextStyle(fontSize: 11.5)),
+),
+Chip(
+label: Text('Nächster Slot: ${widget.appState.nodeNextSlotSeconds}s', style: const TextStyle(fontSize: 11.5)),
+),
+],
+),
+const SizedBox(height: 8),
+Row(
+children: [
+const Text('Difficulty:', style: TextStyle(fontSize: 12, color: Colors.grey)),
+const SizedBox(width: 8),
+for (final bits in [14, 16, 18, 20])
+Padding(
+padding: const EdgeInsets.only(right: 6),
+child: ChoiceChip(
+label: Text('$bits-Bit', style: const TextStyle(fontSize: 11)),
+selected: widget.appState.nodeDifficultyBits == bits,
+onSelected: (_) => widget.appState.setNodeDifficulty(bits),
+),
+),
+],
+),
+if (widget.appState.nodeLastBlockHash.isNotEmpty) ...[
+const SizedBox(height: 6),
+Text(
+'Letzter Block-Hash: ${widget.appState.nodeLastBlockHash.substring(0, 24)}…',
+style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.tealAccent),
+),
+],
+],
+),
+),
+),
+
 const Divider(height: 28),
 const Text(
 'Echter P2P-Transfer (TimeCoin senden)',

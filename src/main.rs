@@ -3,6 +3,7 @@
 mod achievements;
 mod block;
 mod consensus;
+mod miner;
 mod network;
 mod rewards;
 mod storage;
@@ -148,12 +149,86 @@ fn process_inbox(
             P2pWireMessage::PunchOffer { peer_id, peer_addr } => {
                 println!("[NAT-Punch] Peer-Angebot {} @ {}", peer_id, peer_addr);
             }
+            P2pWireMessage::MinedMicroBlock { block } => {
+                if miner::verify_micro_block(&block, false) {
+                    println!("[P2P-PoW] Peer-MicroBlock #{} von {} verifiziert!", block.height, block.miner_address);
+                }
+            },
         }
     }
     count
 }
 
+
+fn run_headless_miner(wallet_file: &str, difficulty_bits: u8) {
+    let mut state = NodeState::load_or_init(wallet_file);
+    println!("====================================================");
+    println!(" AFK Full-Node Headless PoW-Miner (v0.5.0)");
+    println!(" Wallet:     {}", state.wallet.public_address);
+    println!(" Difficulty: {}-Bit | Epochen-Slot: 15 Min. (900s)", difficulty_bits);
+    println!("====================================================");
+
+    let mut last_slot: u64 = 0;
+    loop {
+        let now_sec = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let current_slot = now_sec / miner::MAINNET_EPOCH_SEC;
+
+        if current_slot <= last_slot {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            continue;
+        }
+
+        let next_height = state.current_epoch + 1;
+        let root = miner::compute_payload_root(&[format!(
+            "cli_slot:{current_slot}:height:{next_height}:miner:{}",
+            state.wallet.public_address
+        )]);
+
+        if let Some(block) = miner::mine_micro_block(
+            current_slot,
+            next_height,
+            &state.last_block_hash,
+            &root,
+            &state.wallet.public_address,
+            difficulty_bits.clamp(10, 24),
+            1,
+            500_000,
+            None,
+        ) {
+            last_slot = block.epoch_slot;
+            state.current_epoch = block.height;
+            state.last_block_hash = block.block_hash.clone();
+            state.wallet.liquid_balance_micro += block.reward_micro;
+            state.save(wallet_file);
+
+            let wire = P2pWireMessage::MinedMicroBlock { block: block.clone() };
+            let _ = P2pNetwork::send_to_addr("127.0.0.1:9005", &wire);
+
+            println!(
+                "[BLOCK #{}] Hash: {}... | Reward: +{} | Gesamt: {}",
+                block.height,
+                &block.block_hash[..16],
+                format_time(block.reward_micro),
+                format_time(state.wallet.liquid_balance_micro)
+            );
+        }
+    }
+}
+
 fn main() {
+    let args: Vec<String> = env::args().collect();
+    if args.iter().any(|a| a == "--mine") {
+        let diff = args
+            .windows(2)
+            .find(|w| w[0] == "--difficulty")
+            .and_then(|w| w[1].parse::<u8>().ok())
+            .unwrap_or(miner::DEFAULT_DIFFICULTY_BITS);
+        run_headless_miner("afk_node_wallet.json", diff);
+        return;
+    }
     let args: Vec<String> = env::args().collect();
 
     if args.iter().any(|a| a == "--generate-creator-wallet") {
