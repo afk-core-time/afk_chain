@@ -1,60 +1,82 @@
 # AFK — TimeCoin (TIME)
-> **Go AFK. Earn TIME.** — Eine energieeffiziente Mobile-First Peer-to-Peer-Blockchain für aktive Bildschirm-Pausen.
 
-![Rust](https://shields.io)
-![Flutter](https://shields.io)
-![License](https://shields.io)
-
-**AFK** kehrt das Prinzip herkömmlicher Blockchains um: Statt teurer Mining-Hardware und hohem Stromverbrauch belohnt das Netzwerk das bewusste Ausschalten des Smartphone-Displays im Alltag.
+**Go AFK. Earn TIME.**
+Eine dezentrale, energieeffiziente Zero-Backend P2P-Blockchain und Digital-Wellbeing-App für Smartphone und Desktop.
 
 ---
 
-## Kernfunktionen
+## Was ist AFK — TimeCoin?
 
-* **Zero-Bandwidth Standby:** Während das Display ausgeschaltet ist, erzeugt die App **0 Bytes** Netzlast. Abgeschlossene 15-Minuten-Epochen werden lokal gesammelt und beim Entsperren gebündelt eingereicht (*Lazy-Claim*).
-* **Echter Android-Display-Sensor:** Erkennt automatisch über das System (`ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON`), wann das Smartphone gesperrt und wieder entsperrt wird.
-* **Echter AFK-Tisch & Rituale:** Starte gemeinsame Offline-Sessions mit Freunden per QR-Code (**+0,2x Gruppen-Bonus**) oder absolviere persönliche Fokus- und Feierabend-Rituale.
-* **Sicherheit & Privatsphäre:** BIP-39 12-Wörter-Seed, lokale Verschlüsselung mit **Argon2id + AES-256-GCM**, **Ed25519**-Signaturen sowie einmalige **Stealth-Adressen (`stealth_...`)**.
-* **Time-Lock-Spar-Tresore:** Sperre verdiente TIME-Coins freiwillig für 3, 6 oder 12 Monate mit fester Epochen-Laufzeit.
-* **Ränge & 16 Meilensteine:** Verfolge deine eingesparte Bildschirmzeit (in Stunden und Minuten) und schalte 16 fein gestaffelte Errungenschaften frei.
+**AFK** belohnt echte Bildschirm-Auszeiten statt Rechenstrom-Verschwendung. Sobald du dein Smartphone sperrst (`SCREEN_OFF`) und mindestens eine **15-Minuten-Epoche** lang nicht entsperrst (`USER_PRESENT`), erzeugt dein Gerät offline einen kryptografisch signierten **LazyClaim**. Sobald du wieder online bist, gleicht sich deine Wallet vollautomatisch über das verschlüsselte User-zu-User P2P-Mesh ab.
+
+### Kernfunktionen (v1.0.0 Mainnet)
+* **Zero-Backend & Privatsphäre:** Keine Registrierung, keine zentralen Server, keine Cloud-Konten. Alle Schlüssel bleiben lokal auf deinem Gerät (`BIP-39` 12-Wörter-Seed, verschlüsselt mit `Argon2id` + `AES-256-GCM`).
+* **Dual-Key Stealth-Adressen:** Einmalige Empfangs-Tags (`Spend-Key` & `View-Key`) schützen deine Wallet-Historie vor neugierigen Blicken.
+* **Natives Android Homescreen-Widget & Fokus-Schutzschild:**
+  * Zeigt eingesparte Bildschirmzeit, Streak-Multiplikator und offene Epochen direkt auf dem Homescreen.
+  * Das integrierte **Fokus-Schutzschild** filtert während des AFK-Minings störende Push-Nachrichten und lässt nur Anrufe, SMS und ausgewählte Messenger (Signal, WhatsApp, Telegram) durch. Display-Aufleuchten durch Push (`SCREEN_ON`) unterbricht keinen Streak.
+* **AFK-Einsatz-Tisch & Freundes-Liga (inkl. Offline-QR):**
+  * **Einsatz-Tisch:** Lege gemeinsam mit Freunden einen TIME-Einsatz für eine bestimmte Anzahl Epochen fest. Wer vorzeitig entsperrt, signiert automatisch eine faire Aufteilungs-Transaktion an alle Mitspieler.
+  * **Freundes-Liga:** Teile Ed25519-signierte Wochen-Nachweise per QR-Code und verifiziere Freundes-Scores lokal ohne Server.
+* **Full-Node PoW-Mining (Desktop & Server):**
+  * PC- und Server-Betreiber sichern das P2P-Mesh durch leichtgewichtiges SHA-256 Doppel-Hash Micro-Block-Mining (maximal 1 Block pro 15-Minuten-Epochen-Slot, mit verifizierbarer Relay-Pflicht).
 
 ---
 
-## Tokenomics & Gebührenmodell
+## Tokenomics & Mainnet-Parameter
 
-| Eigenschaft | Wert |
+| Parameter | Wert |
 | :--- | :--- |
-| **Währung & Einheiten** | TimeCoin (`TIME`), 8 Dezimalstellen (`1 TIME = 100.000.000 Micro-TIME`) |
-| **Hard Cap (Obergrenze)** | **35.905.536 TIME** (20 Jahre / 701.280 Epochen à 15 Min., danach 0 % Inflation) |
-| **Epochen-Ausschüttung** | **51,20 TIME** alle 15 Minuten (96 Epochen pro Tag) |
-| **80 / 20 Verteilung** | **80 % (40,96 TIME):** bis zu 128 VRF-Hauptgewinner je `0,32 TIME`<br>**20 % (10,24 TIME):** gleichmäßig an alle übrigen Standby-Geräte |
-| **Streak-Multiplikator** | **1,0x bis 2,5x** (inkl. `+0,2x` Gruppen-Bonus, gedeckelt bei `2,5x`) |
-| **Transaktionsgebühr** | **0,10 %** (`99,90 %` Empfänger \| `0,05 %` Creator \| `0,02 %` Relay-Node \| `0,02 %` 30d-Pool \| `0,01 %` 24h-Pool) |
-| **Ab Jahr 21** | **+0,15 % Node-Uptime-Zuschlag** für reine Light-Nodes (100 % an aktive Full-Nodes) |
+| **Coin / Ticker** | TimeCoin (`TIME`) |
+| **Maximaler Supply** | `36.000.000 TIME` (hart gedeckelt) |
+| **Emissionszeitraum** | `20 Jahre` (`701.280 Epochen` à `15 Minuten`) |
+| **Aufteilung** | `85 %` Proof-of-AFK (Smartphones) · max. `15 %` Full-Node PoW-Pool |
+| **Node Block-Reward** | `2,00 TIME` (Jahre 1–4), 4-Jahres-Halving alle `140.256 Epochen` |
+| **P2P-Transport** | `AES-256-GCM` (`AFK_ENC_V1`), `64 KB` DoS-Limit, UDP NAT-Hole-Punching |
+| **Creator-Wallet** | `afk1c4829a5615124c1f8702615fccdb97cd41f61fd5` |
 
 ---
 
-## Schnellstart
+## Installation & Schnellstart
 
-### 1. Android-App installieren
-1. Lade die aktuelle `app-release.apk` aus den [GitHub Releases](../../releases) herunter (oder baue sie selbst aus `afk_mobile/`).
-2. Installiere die APK auf deinem Android-Smartphone, erstelle deinen 12-Wörter-Seed und schalte dein Display aus, um Epochen zu sammeln.
+### 1. Android Smartphone
+1. Lade `AFK_Mobile_v1.0.0_Mainnet.apk` aus den [Releases](../../releases) herunter und installiere sie.
+2. Erstelle einen neuen **12-Wörter-Seed (BIP-39)**, notiere ihn offline und vergib ein lokales Wallet-Passwort.
+3. Optional: Füge das **AFK · TimeCoin Widget** zu deinem Homescreen hinzu und erlaube im Tab *Digital Wellbeing* dem Fokus-Schutzschild den *Nicht-stören*- & *Benachrichtigungs*-Zugriff.
 
-### 2. Eigenen PC-Node starten & 0,02 % Relay-Gebühren verdienen
-Jeder PC, Laptop oder Raspberry Pi kann als Full-Node laufen und verbindet sich automatisch über DNS-Seeds mit dem Netzwerk:
-
+### 2. Linux / Windows Full-Node & Headless Miner
 ```bash
-git clone <DEINE-REPOSITORY-URL>
-cd afk_chain
-./start_node.sh
+# Prüfsumme verifizieren
+sha256sum -c SHA256SUMS.txt
+
+# Interaktiven Full-Node starten
+./afk_chain-linux-x86_64
+
+# Oder als Headless PoW-Miner im Hintergrund betreiben
+./afk_chain-linux-x86_64 --mine --difficulty 18
 ```
 
-Ausführliche Hinweise zur Portfreigabe findest du in der [Node-Anleitung](NODE_ANLEITUNG.md).
+---
+
+## Selbst kompilieren (From Source)
+
+### Voraussetzungen
+* **Rust** (`stable` + `cargo-ndk` für Android `aarch64-linux-android`)
+* **Flutter SDK** (`>= 3.24`)
+
+### Build-Befehle
+```bash
+# 1. Rust-Core testen & bauen
+cargo test --lib
+cargo build --release
+
+# 2. Android Shared Library & APK bauen
+cargo ndk -t arm64-v8a -o afk_mobile/android/app/src/main/jniLibs build --release
+cd afk_mobile
+flutter build apk --release --target-platform android-arm64
+```
 
 ---
 
-## Dokumentation & Rechtliches
-* [Whitepaper (WHITEPAPER.md)](WHITEPAPER.md) — Technisches Konzept & Konsensmodell
-* [Node-Anleitung (NODE_ANLEITUNG.md)](NODE_ANLEITUNG.md) — Einrichtung eines eigenen Full-Nodes
-* [Datenschutz (PRIVACY.md)](PRIVACY.md) — 100 % lokale Datenhaltung ohne zentrale Server
-* [Lizenz (LICENSE)](LICENSE) — Open Source unter der MIT-Lizenz
+## Lizenz
+Veröffentlicht unter der [MIT License](LICENSE).
