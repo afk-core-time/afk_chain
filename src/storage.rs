@@ -1,3 +1,5 @@
+pub const EMBEDDED_GENESIS_JSON: &str = include_str!("../genesis.json");
+
 use crate::block::Block;
 use crate::consensus::MONTHLY_EPOCHS;
 use rusqlite::{params, Connection};

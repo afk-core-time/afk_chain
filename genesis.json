@@ -1,6 +1,6 @@
 {
   "coin_name": "TimeCoin",
-  "creator_wallet": "afk1d979a330cd0682ecad800698b3abcae0abbb3ca4",
+  "creator_wallet": "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5",
   "decimals": 8,
   "epoch_duration_sec": 900,
   "hard_cap_micro": 3590553600000000,
