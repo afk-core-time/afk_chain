@@ -77,6 +77,17 @@ class TxRecord {
 class AfkAppState extends ChangeNotifier {
   static const EventChannel _screenChannel = EventChannel('afk_chain/screen_events');
 
+  static const MethodChannel _widgetChannel = MethodChannel('afk_chain/widget');
+
+  double activeTableStakeTime = 5.0;
+  int activeTableDurationEpochs = 8;
+  List<String> tableBeneficiaries = [];
+  String? lastPenaltyTxJson;
+
+  String leagueNickname = 'AFK-Pionier';
+  List<Map<String, dynamic>> leagueEntries = [];
+
+
   final String walletAddress;
   final AfkNodeBridge? bridge;
 
@@ -138,7 +149,7 @@ class AfkAppState extends ChangeNotifier {
           if (!isPauseTimerRunning) {
             togglePauseTimer();
           }
-        } else if (action == 'SCREEN_ON' || action == 'USER_PRESENT') {
+        } else if (action == 'USER_PRESENT') {
           if (_screenOffTimestamp != null) {
             final elapsedSec = DateTime.now().difference(_screenOffTimestamp!).inSeconds;
             _screenOffTimestamp = null;
@@ -487,7 +498,160 @@ timestamp: _nowFormatted(),
 _save();
 notifyListeners();
 }
+
+  Future<void> syncAndroidWidget() async {
+    if (!Platform.isAndroid) return;
+    try {
+      final savedMinutes = totalOfflineEpochs * 15;
+      final streakMult = buddySessionActive ? 1.5 : (qualifiedDaysThisMonth >= 7 ? 1.25 : 1.0);
+      await _widgetChannel.invokeMethod('syncWidget', {
+        'savedMinutes': savedMinutes,
+        'streakMultiplier': streakMult,
+        'openEpochs': offlineEpochs,
+        'isStandby': isPauseTimerRunning || _screenOffTimestamp != null,
+      });
+    } catch (_) {}
+  }
+
+  String currentWeekId() {
+    final now = DateTime.now().toUtc();
+    final dayOfYear = now.difference(DateTime.utc(now.year, 1, 1)).inDays + 1;
+    final week = ((dayOfYear - now.weekday + 10) / 7).floor().clamp(1, 53);
+    return '${now.year}-W${week.toString().padLeft(2, '0')}';
+  }
+
+  Map<String, dynamic>? createOrJoinStakeTable({
+    required double stakeTime,
+    required int durationEpochs,
+    String? existingTableJson,
+  }) {
+    if (existingTableJson != null && existingTableJson.trim().isNotEmpty) {
+      try {
+        final parsed = jsonDecode(existingTableJson.trim());
+        if (parsed is Map<String, dynamic> && parsed['table_id'] != null) {
+          activeTableCode = parsed['table_id'].toString();
+          activeTableStakeTime = ((parsed['stake_micro'] as num?)?.toDouble() ?? (stakeTime * 1000000)) / 1000000.0;
+          activeTableDurationEpochs = (parsed['duration_epochs'] as num?)?.toInt() ?? durationEpochs;
+          final host = parsed['host_address']?.toString();
+          if (host != null && host.isNotEmpty && host != walletAddress && !tableBeneficiaries.contains(host)) {
+            tableBeneficiaries.add(host);
+          }
+          tableParticipants = tableBeneficiaries.length + 1;
+          notifyListeners();
+          return parsed;
+        }
+      } catch (_) {}
+    }
+
+    final session = bridge?.createStakeTable(
+      hostAddress: walletAddress,
+      stakeTime: stakeTime,
+      durationEpochs: durationEpochs,
+    );
+    if (session != null) {
+      activeTableCode = session['table_id']?.toString();
+      activeTableStakeTime = stakeTime;
+      activeTableDurationEpochs = durationEpochs;
+      tableParticipants = tableBeneficiaries.length + 1;
+      notifyListeners();
+    }
+    return session;
+  }
+
+  void addTableFriendAddress(String addr) {
+    final clean = addr.trim();
+    if (clean.isEmpty || clean == walletAddress || tableBeneficiaries.contains(clean)) return;
+    tableBeneficiaries.add(clean);
+    tableParticipants = tableBeneficiaries.length + 1;
+    notifyListeners();
+  }
+
+  void leaveStakeTable() {
+    activeTableCode = null;
+    tableBeneficiaries.clear();
+    tableParticipants = 1;
+    lastPenaltyTxJson = null;
+    notifyListeners();
+  }
+
+  Map<String, dynamic>? triggerTablePenalty(String mnemonic) {
+    final tableId = activeTableCode;
+    if (tableId == null) return null;
+    final recipients = tableBeneficiaries.isNotEmpty
+        ? tableBeneficiaries
+        : ['afk1c4829a5615124c1f8702615fccdb97cd41f61fd5'];
+    final tx = bridge?.signTablePenalty(
+      mnemonic: mnemonic,
+      tableId: tableId,
+      stakeTime: activeTableStakeTime,
+      beneficiaries: recipients,
+    );
+    if (tx != null) {
+      lastPenaltyTxJson = const JsonEncoder.withIndent('  ').convert(tx);
+      if (liquidTime >= activeTableStakeTime) {
+        liquidTime -= activeTableStakeTime;
+      }
+      history.insert(
+        0,
+        TxRecord(
+          type: 'penalty',
+          title: 'Einsatz-Tisch Penalty ($tableId)',
+          subtitle: 'Aufgeteilt an ${recipients.length} Mitspieler',
+          amount: activeTableStakeTime,
+          isIncoming: false,
+          timestamp: DateTime.now().toIso8601String().substring(0, 16).replaceFirst('T', ' '),
+        ),
+      );
+      notifyListeners();
+    }
+    return tx;
+  }
+
+  Map<String, dynamic>? publishMyWeeklyScore(String mnemonic, String nickname) {
+    leagueNickname = nickname.trim().isEmpty ? 'AFK-Pionier' : nickname.trim();
+    final proof = bridge?.signWeeklyScore(
+      mnemonic: mnemonic,
+      weekId: currentWeekId(),
+      nickname: leagueNickname,
+      offlineEpochs: totalOfflineEpochs,
+    );
+    if (proof != null) {
+      _upsertLeagueEntry(proof, verified: true);
+      notifyListeners();
+    }
+    return proof;
+  }
+
+  bool importAndVerifyFriendScore(String rawJson) {
+    try {
+      final decoded = jsonDecode(rawJson.trim());
+      if (decoded is! Map<String, dynamic>) return false;
+      final isValid = bridge?.verifyWeeklyScore(rawJson.trim()) ?? false;
+      if (!isValid) return false;
+      _upsertLeagueEntry(decoded, verified: true);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _upsertLeagueEntry(Map<String, dynamic> proof, {required bool verified}) {
+    final addr = proof['address']?.toString() ?? '';
+    final week = proof['week_id']?.toString() ?? currentWeekId();
+    leagueEntries.removeWhere((e) => e['address'] == addr && e['week_id'] == week);
+    leagueEntries.add({
+      ...proof,
+      'verified': verified,
+    });
+    leagueEntries.sort((a, b) {
+      final ea = (a['offline_epochs'] as num?)?.toInt() ?? 0;
+      final eb = (b['offline_epochs'] as num?)?.toInt() ?? 0;
+      return eb.compareTo(ea);
+    });
+  }
 }
+
 extension _IntMaxExt on int {
 int max(int other) => this > other ? this : other;
 }

@@ -7,9 +7,11 @@ import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "afk_chain/screen_events"
+    private val WIDGET_CHANNEL = "afk_chain/widget"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -34,6 +36,26 @@ class MainActivity : FlutterActivity() {
                 }
             }
         )
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, WIDGET_CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "syncWidget") {
+                val savedMinutes = (call.argument<Number>("savedMinutes") ?: 0).toLong()
+                val streakMultiplier = (call.argument<Number>("streakMultiplier") ?: 1.0).toDouble()
+                val openEpochs = (call.argument<Number>("openEpochs") ?: 0).toInt()
+                val isStandby = call.argument<Boolean>("isStandby") ?: false
+
+                AfkWidgetProvider.updateFromService(
+                    context = this,
+                    savedMinutes = savedMinutes,
+                    streakMultiplier = streakMultiplier,
+                    openEpochs = openEpochs,
+                    isStandby = isStandby
+                )
+                result.success(true)
+            } else {
+                result.notImplemented()
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {

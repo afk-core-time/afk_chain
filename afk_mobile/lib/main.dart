@@ -4,6 +4,7 @@ import 'services/app_state.dart';
 import 'services/node_bridge.dart';
 import 'ui/wallet_screen.dart';
 import 'ui/wellbeing_screen.dart';
+import 'ui/social_screen.dart';
 void main() {
 runApp(const AfkApp());
 }
@@ -106,6 +107,11 @@ WellbeingScreen(
 bridge: _bridge,
 appState: _appState!,
 ),
+SocialScreen(
+  bridge: _bridge,
+  appState: _appState!,
+  mnemonic: _activeMnemonic ?? '',
+),
 ][_selectedIndex],
 bottomNavigationBar: NavigationBar(
 selectedIndex: _selectedIndex,
@@ -120,6 +126,11 @@ NavigationDestination(
 icon: Icon(Icons.self_improvement_outlined),
 selectedIcon: Icon(Icons.self_improvement),
 label: 'Digital Wellbeing',
+),
+NavigationDestination(
+  icon: Icon(Icons.groups_outlined),
+  selectedIcon: Icon(Icons.groups),
+  label: 'Freunde & Tisch',
 ),
 ],
 ),

@@ -5,6 +5,7 @@ pub mod block;
 pub mod consensus;
 pub mod network;
 pub mod rewards;
+pub mod social;
 pub mod storage;
 pub mod transaction;
 pub mod wallet;
@@ -500,4 +501,98 @@ pub extern "C" fn afk_poll_incoming_stealth_ffi(
     CString::new(serde_json::Value::Array(events).to_string())
         .unwrap()
         .into_raw()
+}
+
+// --- v0.4.0: AFK-Einsatz-Tisch & Wöchentliche Freundes-Liga FFI ---
+
+#[no_mangle]
+pub extern "C" fn afk_create_stake_table_ffi(
+    host_addr_ptr: *const c_char,
+    stake_micro: u64,
+    duration_epochs: u64,
+) -> *mut c_char {
+    let host = if host_addr_ptr.is_null() {
+        "afk1_host"
+    } else {
+        unsafe { CStr::from_ptr(host_addr_ptr) }.to_str().unwrap_or("afk1_host")
+    };
+    let now_ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let session = social::StakeTableSession::new(host, stake_micro, duration_epochs, now_ts);
+    let json = serde_json::to_string(&session).unwrap_or_else(|_| "{}".to_string());
+    CString::new(json).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn afk_sign_table_penalty_ffi(
+    mnemonic_ptr: *const c_char,
+    table_id_ptr: *const c_char,
+    stake_micro: u64,
+    beneficiaries_csv_ptr: *const c_char,
+) -> *mut c_char {
+    if mnemonic_ptr.is_null() || table_id_ptr.is_null() || beneficiaries_csv_ptr.is_null() {
+        return CString::new("{}").unwrap().into_raw();
+    }
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+    let table_id = unsafe { CStr::from_ptr(table_id_ptr) }.to_str().unwrap_or("");
+    let csv = unsafe { CStr::from_ptr(beneficiaries_csv_ptr) }.to_str().unwrap_or("");
+
+    let beneficiaries: Vec<String> = csv
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let Ok(wallet) = AfkWallet::from_mnemonic(phrase) else {
+        return CString::new("{}").unwrap().into_raw();
+    };
+    match social::sign_table_penalty(&wallet, table_id, stake_micro, &beneficiaries) {
+        Ok(tx) => CString::new(serde_json::to_string(&tx).unwrap_or_else(|_| "{}".into()))
+            .unwrap()
+            .into_raw(),
+        Err(_) => CString::new("{}").unwrap().into_raw(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn afk_sign_weekly_score_ffi(
+    mnemonic_ptr: *const c_char,
+    week_id_ptr: *const c_char,
+    nickname_ptr: *const c_char,
+    offline_epochs: u64,
+) -> *mut c_char {
+    if mnemonic_ptr.is_null() || week_id_ptr.is_null() {
+        return CString::new("{}").unwrap().into_raw();
+    }
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+    let week_id = unsafe { CStr::from_ptr(week_id_ptr) }.to_str().unwrap_or("2026-W51");
+    let nickname = if nickname_ptr.is_null() {
+        "AFK-Pionier"
+    } else {
+        unsafe { CStr::from_ptr(nickname_ptr) }.to_str().unwrap_or("AFK-Pionier")
+    };
+
+    let Ok(wallet) = AfkWallet::from_mnemonic(phrase) else {
+        return CString::new("{}").unwrap().into_raw();
+    };
+    match social::create_weekly_score_proof(&wallet, week_id, nickname, offline_epochs) {
+        Ok(proof) => CString::new(serde_json::to_string(&proof).unwrap_or_else(|_| "{}".into()))
+            .unwrap()
+            .into_raw(),
+        Err(_) => CString::new("{}").unwrap().into_raw(),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn afk_verify_weekly_score_ffi(proof_json_ptr: *const c_char) -> bool {
+    if proof_json_ptr.is_null() {
+        return false;
+    }
+    let raw = unsafe { CStr::from_ptr(proof_json_ptr) }.to_str().unwrap_or("");
+    let Ok(proof) = serde_json::from_str::<social::WeeklyScoreProof>(raw) else {
+        return false;
+    };
+    social::verify_weekly_score_proof(&proof)
 }

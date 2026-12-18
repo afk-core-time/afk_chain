@@ -21,6 +21,7 @@ class AfkStandbyService : Service() {
     }
 
     private var receiver: BroadcastReceiver? = null
+    private var screenOffTimestampMs: Long = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -34,10 +35,42 @@ class AfkStandbyService : Service() {
 
         receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
+                val prefs = getSharedPreferences(AfkWidgetProvider.PREFS_NAME, Context.MODE_PRIVATE)
+                val currentSaved = prefs.getLong(AfkWidgetProvider.KEY_SAVED_MINUTES, 0L)
+                val currentStreak = prefs.getFloat(AfkWidgetProvider.KEY_STREAK_MULT, 1.0f).toDouble()
+                val currentEpochs = prefs.getInt(AfkWidgetProvider.KEY_OPEN_EPOCHS, 0)
+
                 when (intent?.action) {
-                    Intent.ACTION_SCREEN_OFF -> onScreenEvent?.invoke("SCREEN_OFF")
-                    Intent.ACTION_SCREEN_ON -> onScreenEvent?.invoke("SCREEN_ON")
-                    Intent.ACTION_USER_PRESENT -> onScreenEvent?.invoke("USER_PRESENT")
+                    Intent.ACTION_SCREEN_OFF -> {
+                        screenOffTimestampMs = System.currentTimeMillis()
+                        syncHomeScreenWidget(
+                            savedMinutes = currentSaved,
+                            streakMultiplier = currentStreak,
+                            openEpochs = currentEpochs,
+                            isStandby = true
+                        )
+                        onScreenEvent?.invoke("SCREEN_OFF")
+                    }
+                    Intent.ACTION_SCREEN_ON -> {
+                        onScreenEvent?.invoke("SCREEN_ON")
+                    }
+                    Intent.ACTION_USER_PRESENT -> {
+                        val deltaMinutes = if (screenOffTimestampMs > 0L) {
+                            ((System.currentTimeMillis() - screenOffTimestampMs) / 60_000L).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                        screenOffTimestampMs = 0L
+                        val updatedSaved = currentSaved + deltaMinutes
+                        val addedEpochs = (deltaMinutes / 15L).toInt()
+                        syncHomeScreenWidget(
+                            savedMinutes = updatedSaved,
+                            streakMultiplier = currentStreak,
+                            openEpochs = currentEpochs + addedEpochs,
+                            isStandby = false
+                        )
+                        onScreenEvent?.invoke("USER_PRESENT")
+                    }
                 }
             }
         }
@@ -47,6 +80,7 @@ class AfkStandbyService : Service() {
             addAction(Intent.ACTION_USER_PRESENT)
         }
         registerReceiver(receiver, filter)
+        AfkWidgetProvider.refreshAllWidgets(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -94,5 +128,20 @@ class AfkStandbyService : Service() {
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .build()
+    }
+
+    private fun syncHomeScreenWidget(
+        savedMinutes: Long,
+        streakMultiplier: Double = 1.0,
+        openEpochs: Int = 0,
+        isStandby: Boolean = true
+    ) {
+        AfkWidgetProvider.updateFromService(
+            context = this,
+            savedMinutes = savedMinutes,
+            streakMultiplier = streakMultiplier,
+            openEpochs = openEpochs,
+            isStandby = isStandby
+        )
     }
 }

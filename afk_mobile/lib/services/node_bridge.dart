@@ -38,6 +38,19 @@ typedef _P2pSendTxDart = bool Function(
 typedef _P2pHandshakeNative = ffi.Bool Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 typedef _P2pHandshakeDart = bool Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>);
 
+
+typedef _CreateStakeTableNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Uint64, ffi.Uint64);
+typedef _CreateStakeTableDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, int, int);
+
+typedef _SignTablePenaltyNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Uint64, ffi.Pointer<Utf8>);
+typedef _SignTablePenaltyDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int, ffi.Pointer<Utf8>);
+
+typedef _SignWeeklyScoreNative = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Uint64);
+typedef _SignWeeklyScoreDart = ffi.Pointer<Utf8> Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int);
+
+typedef _VerifyWeeklyScoreNative = ffi.Bool Function(ffi.Pointer<Utf8>);
+typedef _VerifyWeeklyScoreDart = bool Function(ffi.Pointer<Utf8>);
+
 class AfkNodeBridge {
   late final ffi.DynamicLibrary? _lib;
   late final _StartListenerDart? _startListener;
@@ -55,6 +68,11 @@ class AfkNodeBridge {
   late final _VaultEpochsDart? _vaultEpochs;
   late final _P2pSendTxDart? _p2pSendTx;
   late final _P2pHandshakeDart? _p2pHandshake;
+  
+  late final _CreateStakeTableDart? _createStakeTable;
+  late final _SignTablePenaltyDart? _signTablePenalty;
+  late final _SignWeeklyScoreDart? _signWeeklyScore;
+  late final _VerifyWeeklyScoreDart? _verifyWeeklyScore;
   bool rustCoreConnected = false;
 
   AfkNodeBridge() {
@@ -118,6 +136,20 @@ class AfkNodeBridge {
         _p2pHandshake = _lib
             .lookup<ffi.NativeFunction<_P2pHandshakeNative>>('afk_p2p_handshake_ffi')
             .asFunction();
+
+        _createStakeTable = _lib
+            .lookup<ffi.NativeFunction<_CreateStakeTableNative>>('afk_create_stake_table_ffi')
+            .asFunction();
+        _signTablePenalty = _lib
+            .lookup<ffi.NativeFunction<_SignTablePenaltyNative>>('afk_sign_table_penalty_ffi')
+            .asFunction();
+        _signWeeklyScore = _lib
+            .lookup<ffi.NativeFunction<_SignWeeklyScoreNative>>('afk_sign_weekly_score_ffi')
+            .asFunction();
+        _verifyWeeklyScore = _lib
+            .lookup<ffi.NativeFunction<_VerifyWeeklyScoreNative>>('afk_verify_weekly_score_ffi')
+            .asFunction();
+
         rustCoreConnected = true;
       }
     } catch (e) {
@@ -332,4 +364,103 @@ return {
 'monthlyBonus': amountTime * 0.0004,
 };
 }
+
+  Map<String, dynamic>? createStakeTable({
+    required String hostAddress,
+    required double stakeTime,
+    required int durationEpochs,
+  }) {
+    final stakeMicro = (stakeTime * 1000000).round();
+    if (_createStakeTable != null && _freeStr != null) {
+      final hostPtr = hostAddress.toNativeUtf8();
+      try {
+        final resPtr = _createStakeTable(hostPtr, stakeMicro, durationEpochs);
+        final jsonStr = resPtr.toDartString();
+        _freeStr(resPtr);
+        final decoded = jsonDecode(jsonStr);
+        if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
+          return decoded;
+        }
+      } finally {
+        calloc.free(hostPtr);
+      }
+    }
+    final rnd = Random.secure();
+    final tableId = 'TBL-${List.generate(6, (_) => rnd.nextInt(16).toRadixString(16).toUpperCase()).join()}';
+    return {
+      'table_id': tableId,
+      'host_address': hostAddress,
+      'stake_micro': stakeMicro,
+      'duration_epochs': durationEpochs,
+      'created_at': DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    };
+  }
+
+  Map<String, dynamic>? signTablePenalty({
+    required String mnemonic,
+    required String tableId,
+    required double stakeTime,
+    required List<String> beneficiaries,
+  }) {
+    final stakeMicro = (stakeTime * 1000000).round();
+    if (_signTablePenalty != null && _freeStr != null && mnemonic.isNotEmpty) {
+      final mPtr = mnemonic.toNativeUtf8();
+      final tPtr = tableId.toNativeUtf8();
+      final bPtr = beneficiaries.join(',').toNativeUtf8();
+      try {
+        final resPtr = _signTablePenalty(mPtr, tPtr, stakeMicro, bPtr);
+        final jsonStr = resPtr.toDartString();
+        _freeStr(resPtr);
+        final decoded = jsonDecode(jsonStr);
+        if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
+          return decoded;
+        }
+      } finally {
+        calloc.free(mPtr);
+        calloc.free(tPtr);
+        calloc.free(bPtr);
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? signWeeklyScore({
+    required String mnemonic,
+    required String weekId,
+    required String nickname,
+    required int offlineEpochs,
+  }) {
+    if (_signWeeklyScore != null && _freeStr != null && mnemonic.isNotEmpty) {
+      final mPtr = mnemonic.toNativeUtf8();
+      final wPtr = weekId.toNativeUtf8();
+      final nPtr = nickname.toNativeUtf8();
+      try {
+        final resPtr = _signWeeklyScore(mPtr, wPtr, nPtr, offlineEpochs);
+        final jsonStr = resPtr.toDartString();
+        _freeStr(resPtr);
+        final decoded = jsonDecode(jsonStr);
+        if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
+          return decoded;
+        }
+      } finally {
+        calloc.free(mPtr);
+        calloc.free(wPtr);
+        calloc.free(nPtr);
+      }
+    }
+    return null;
+  }
+
+  bool verifyWeeklyScore(String proofJson) {
+    if (_verifyWeeklyScore != null) {
+      final pPtr = proofJson.toNativeUtf8();
+      try {
+        return _verifyWeeklyScore(pPtr);
+      } finally {
+        calloc.free(pPtr);
+      }
+    }
+    return false;
+  }
+
 }
