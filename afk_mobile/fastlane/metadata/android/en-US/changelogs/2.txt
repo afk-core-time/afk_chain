@@ -1,0 +1,5 @@
+Release v1.0.1 Mainnet:
+- Custom AFK TimeCoin app icon
+- Production Android applicationId (io.github.afkcoretime.afk_mobile)
+- FastLane store metadata for F-Droid / IzzyOnDroid
+- Exact 26.4258 TIME full-node block reward display

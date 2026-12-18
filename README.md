@@ -9,7 +9,7 @@ Eine dezentrale, energieeffiziente Zero-Backend P2P-Blockchain und Digital-Wellb
 
 **AFK** belohnt echte Bildschirm-Auszeiten statt Rechenstrom-Verschwendung. Sobald du dein Smartphone sperrst (`SCREEN_OFF`) und mindestens eine **15-Minuten-Epoche** lang nicht entsperrst (`USER_PRESENT`), erzeugt dein Gerät offline einen kryptografisch signierten **LazyClaim**. Sobald du wieder online bist, gleicht sich deine Wallet vollautomatisch über das verschlüsselte User-zu-User P2P-Mesh ab.
 
-### Kernfunktionen (v1.0.0 Mainnet)
+### Kernfunktionen (v1.0.1 Mainnet)
 * **Zero-Backend & Privatsphäre:** Keine Registrierung, keine zentralen Server, keine Cloud-Konten. Alle Schlüssel bleiben lokal auf deinem Gerät (`BIP-39` 12-Wörter-Seed, verschlüsselt mit `Argon2id` + `AES-256-GCM`).
 * **Dual-Key Stealth-Adressen:** Einmalige Empfangs-Tags (`Spend-Key` & `View-Key`) schützen deine Wallet-Historie vor neugierigen Blicken.
 * **Natives Android Homescreen-Widget & Fokus-Schutzschild:**
@@ -40,7 +40,7 @@ Eine dezentrale, energieeffiziente Zero-Backend P2P-Blockchain und Digital-Wellb
 ## Installation & Schnellstart
 
 ### 1. Android Smartphone
-1. Lade `AFK_Mobile_v1.0.0_Mainnet.apk` aus den [Releases](../../releases) herunter und installiere sie.
+1. Lade `AFK_Mobile_v1.0.1_Mainnet.apk` aus den [Releases](../../releases) herunter und installiere sie.
 2. Erstelle einen neuen **12-Wörter-Seed (BIP-39)**, notiere ihn offline und vergib ein lokales Wallet-Passwort.
 3. Optional: Füge das **AFK · TimeCoin Widget** zu deinem Homescreen hinzu und erlaube im Tab *Digital Wellbeing* dem Fokus-Schutzschild den *Nicht-stören*- & *Benachrichtigungs*-Zugriff.
 
@@ -78,15 +78,14 @@ flutter build apk --release --target-platform android-arm64
 
 ---
 
-## Offizielle SHA-256 Prüfsummen (`v1.0.0 Mainnet`)
+## Offizielle SHA-256 Prüfsummen (`v1.0.1 Mainnet`)
 
 Überprüfe vor der Installation die kryptografische Integrität der Release-Dateien:
 
 ```text
 a6ceae5d733f5c2c4eff33144ee2004eb5dd4c91bdea1ac77d07314397d07f0f  afk_chain-linux-x86_64
 efb37f7d0a6f8044a7859f3b1c51a7b32f90ce17a4bc34b38362a7cd4880b134  afk_chain-windows-x86_64.exe
-f6ee0806bc08ff7a64a71759e4c5e82ae9322a42b5ece19d14974bb8ffc5c314  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
-eef738f67fc79dcf717ef5796e9118b336361822aaa4e01cf4ab361149593aa0  AFK_Mobile_v1.0.0_Mainnet.apk
+e4d412f17cb69426cffe82c5e25928615fc3cfbb828fd0b248f6a23a1a472678  AFK_Mobile_v1.0.1_Mainnet.apk
 9f47ef582854365ce7cdbdd14369365719819889a3aa44c4db7b395e67f2f99f  genesis.json
 ```
 

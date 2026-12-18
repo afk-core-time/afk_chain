@@ -1,0 +1,9 @@
+AFK — TimeCoin (TIME) is a lightweight, zero-backend P2P digital wellbeing and blockchain app built with Flutter and Rust.
+
+Features:
+- Proof-of-AFK: Lock your phone for complete 15-minute epochs without unlocking to generate offline Ed25519-signed LazyClaims.
+- 100% Local & Tracker-Free: No accounts, no central servers, no cloud storage. Keys are encrypted locally with BIP-39 (12-word seed), Argon2id, and AES-256-GCM.
+- Native Homescreen Widget: Track saved screen time, streak multiplier, and pending epochs directly on your homescreen.
+- AFK Focus Shield: Filters distracting push notifications during AFK sessions while whitelisting calls, SMS, and essential messengers.
+- Offline QR Friend Leagues & Commitment Tables: Share signed weekly screen-off proofs via QR code and verify friend scores offline.
+- Optional Dual-Key Stealth Addresses for private transfers.

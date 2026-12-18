@@ -1,0 +1,7 @@
+AFK — TimeCoin (TIME) belohnt echte Smartphone-Auszeiten statt Rechenstrom-Verschwendung — 100 % lokal, ohne zentrale Server und ohne Tracker.
+
+Funktionen:
+- Proof-of-AFK: Sperre dein Smartphone für vollständige 15-Minuten-Epochen, um offline signierte LazyClaims zu erzeugen.
+- Volle Privatsphäre: Keine Registrierung, keine Cloud. Alle Schlüssel bleiben lokal (BIP-39 12-Wörter-Seed, Argon2id + AES-256-GCM).
+- Natives Homescreen-Widget & Fokus-Schutzschild (Anrufe/Messenger-Whitelist).
+- Offline-QR Freundes-Liga & Einsatz-Tisch ohne Server.

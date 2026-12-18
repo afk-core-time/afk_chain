@@ -1,4 +1,4 @@
-package com.example.afk_mobile
+package io.github.afkcoretime.afk_mobile
 
 import android.Manifest
 import android.content.Intent
