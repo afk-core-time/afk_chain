@@ -85,7 +85,7 @@ flutter build apk --release --target-platform android-arm64
 ```text
 f7cee9f8fce61af051ef3d9bb85af43780e5b3fead90fee3703df10e378d6f55  afk_chain-linux-x86_64
 28f14deb56af34bdf0a836801669caab5872012bcaf88a3b961575c66650063f  afk_chain-windows-x86_64.exe
-635d1e54bdbe292165f98573d2e3a8ff4731b8a39be7a473244126d106897d86  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
+18c2b505789907be1e4447445b939c249d9bb88c8792c12223f98fa99165c071  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
 c586a565f9763db7cde867f620a9026a1bc9cd11016d4b782d832a451e04266f  AFK_Mobile_v1.0.0_Mainnet.apk
 9f47ef582854365ce7cdbdd14369365719819889a3aa44c4db7b395e67f2f99f  genesis.json
 ```
