@@ -135,8 +135,21 @@ class AfkAppState extends ChangeNotifier {
       connectedSeedPeer = bridge!.autoConnectDnsSeeds(walletAddress);
       _p2pPollTimer = Timer.periodic(const Duration(seconds: 2), (t) {
         _checkIncomingTransactions();
+        if (t.tick % 15 == 0 && (connectedSeedPeer == null || connectedSeedPeer!.isEmpty)) {
+          reconnectP2pMesh();
+        }
       });
     }
+  }
+
+
+  void reconnectP2pMesh() {
+    if (bridge == null) return;
+    if (!listenerActive) {
+      listenerActive = bridge!.startMobileListener(port: 9005);
+    }
+    connectedSeedPeer = bridge!.autoConnectDnsSeeds(walletAddress);
+    notifyListeners();
   }
 
   void _initAndroidScreenSensor() {

@@ -20,8 +20,6 @@ State<WalletScreen> createState() => _WalletScreenState();
 }
 class _WalletScreenState extends State<WalletScreen> {
 int selectedVaultMonths = 6;
-bool peerConnected = false;
-final _peerController = TextEditingController(text: '127.0.0.1:9000');
 final _recipientController = TextEditingController();
 final _amountController = TextEditingController(text: '10');
 Future _scanRecipientQr() async {
@@ -159,10 +157,15 @@ mainAxisAlignment: MainAxisAlignment.spaceBetween,
 children: [
 const Text('Verfügbares Guthaben', style: TextStyle(fontSize: 14)),
 Chip(
+avatar: Icon(
+widget.appState.listenerActive ? Icons.hub : Icons.sync,
+size: 14,
+color: widget.appState.listenerActive ? Colors.tealAccent : Colors.amberAccent,
+),
 label: Text(
-peerConnected
-? 'P2P Verbunden (9000)'
-: (widget.bridge.rustCoreConnected ? 'Rust-FFI Aktiv' : 'Offline'),
+widget.appState.listenerActive
+? 'P2P-Mesh Aktiv (Auto)'
+: (widget.bridge.rustCoreConnected ? 'Suche Peers…' : 'Offline'),
 style: const TextStyle(fontSize: 11),
 ),
 ),
@@ -212,38 +215,37 @@ label: const Text('Stealth-QR'),
 ),
 ),
 const SizedBox(height: 12),
-Row(
+Container(
+padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+decoration: BoxDecoration(
+color: Colors.teal.withValues(alpha: 0.10),
+borderRadius: BorderRadius.circular(10),
+border: Border.all(color: Colors.teal.withValues(alpha: 0.3)),
+),
+child: Row(
 children: [
+const Icon(Icons.wifi_tethering, size: 18, color: Colors.tealAccent),
+const SizedBox(width: 10),
 Expanded(
-child: TextField(
-controller: _peerController,
-decoration: const InputDecoration(
-labelText: 'Bootstrap-Node Peer (IP:Port oder Domain)',
-border: OutlineInputBorder(),
-isDense: true,
+child: Text(
+widget.appState.connectedSeedPeer != null && widget.appState.connectedSeedPeer!.isNotEmpty
+? 'Dezentrales P2P-Netzwerk verbunden (${widget.appState.connectedSeedPeer})'
+: 'Direktes User-zu-User P2P-Mesh aktiv (Auto-Discovery & UDP Hole-Punching)',
+style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
 ),
 ),
-),
-const SizedBox(width: 8),
-FilledButton.tonalIcon(
+IconButton(
+tooltip: 'Peers im Mesh neu suchen',
+icon: const Icon(Icons.refresh, size: 18),
 onPressed: () {
-final ok = widget.bridge.connectToPeerNode(
-_peerController.text.trim(),
-widget.appState.walletAddress,
-);
-setState(() => peerConnected = ok);
+widget.appState.reconnectP2pMesh();
 ScaffoldMessenger.of(context).showSnackBar(
-SnackBar(
-content: Text(ok
-? 'Verbunden mit ${_peerController.text}!'
-: 'Node auf ${_peerController.text} nicht erreichbar.'),
-),
+const SnackBar(content: Text('P2P-Mesh nach aktiven Nutzern durchsucht.')),
 );
 },
-icon: const Icon(Icons.link),
-label: const Text('Verbinden'),
 ),
 ],
+),
 ),
 const Divider(height: 28),
 const Text(
@@ -296,7 +298,7 @@ final target = _recipientController.text.trim().isEmpty
 ? widget.bridge.generateStealthAddress(widget.mnemonic)
 : _recipientController.text.trim();
 final sent = widget.bridge.sendTimeViaP2p(
-peerAddr: _peerController.text.trim(),
+peerAddr: (widget.appState.connectedSeedPeer ?? 'auto-mesh'),
 mnemonic: widget.mnemonic,
 receiver: target,
 amountTime: sendAmount,
@@ -310,8 +312,8 @@ liveP2p: sent,
 ScaffoldMessenger.of(context).showSnackBar(
 SnackBar(
 content: Text(sent
-? '${sendAmount.toStringAsFixed(2)} TIME live per P2P an ${_peerController.text} gesendet!'
-: 'Lokal abgebucht (Peer ${_peerController.text} war offline).'),
+? '${sendAmount.toStringAsFixed(2)} TIME live per P2P an ${(widget.appState.connectedSeedPeer ?? 'auto-mesh')} gesendet!'
+: 'Lokal abgebucht (Peer ${(widget.appState.connectedSeedPeer ?? 'auto-mesh')} war offline).'),
 ),
 );
 }
