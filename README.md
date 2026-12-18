@@ -78,5 +78,19 @@ flutter build apk --release --target-platform android-arm64
 
 ---
 
+## Offizielle SHA-256 Prüfsummen (`v1.0.0 Mainnet`)
+
+Überprüfe vor der Installation die kryptografische Integrität der Release-Dateien:
+
+```text
+047c8a662a75135d852fa98057bdfa51be090ae8e8a5f066a09d59b75e52c4a3  afk_chain-linux-x86_64
+a4ad67f2e9ccd4cb30a311320148142c6fb5b56ff826de91b385d4be8594962c  afk_chain-windows-x86_64.exe
+635d1e54bdbe292165f98573d2e3a8ff4731b8a39be7a473244126d106897d86  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
+b4ec0339c203d32bcf7b343eec41ee595e46b292c71d17e12edecc5a3d6cb6ac  AFK_Mobile_v1.0.0_Mainnet.apk
+472bdfb5dfb24c4e06b0c7713d0b1a066d85811cb588fece1ff0d8d7c1b5a0d9  genesis.json
+```
+
+---
+
 ## Lizenz
 Veröffentlicht unter der [MIT License](LICENSE).

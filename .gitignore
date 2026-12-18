@@ -14,3 +14,7 @@
 .packages
 .idea/
 .vscode/
+
+key.properties
+*.jks
+*.keystore
