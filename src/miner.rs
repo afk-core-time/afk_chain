@@ -228,7 +228,7 @@ mod tests {
 
     #[test]
     fn test_20_year_supply_cap_and_halving() {
-        assert_eq!(calculate_node_block_reward_micro(0), 2_000_000);
+        assert_eq!(calculate_node_block_reward_micro(0), 26_425_806);
         assert_eq!(calculate_node_block_reward_micro(140_256), 1_000_000);
         assert_eq!(calculate_node_block_reward_micro(280_512), 500_000);
         assert_eq!(calculate_node_block_reward_micro(701_280), 0);

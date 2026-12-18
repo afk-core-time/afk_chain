@@ -93,7 +93,7 @@ class AfkAppState extends ChangeNotifier {
   int nodeTotalHashes = 0;
   int _lastHashSample = 0;
   double nodeHashrateKhs = 0.0;
-  double nodeCurrentRewardTime = 2.0;
+  double nodeCurrentRewardTime = 26.425806;
   int nodeNextSlotSeconds = 0;
   String nodeLastBlockHash = '';
   List<Map<String, dynamic>> recentMinedBlocks = [];
@@ -239,7 +239,7 @@ class AfkAppState extends ChangeNotifier {
       final newBlocks = (stats['blocks_mined'] as num?)?.toInt() ?? 0;
       final newHashes = (stats['total_hashes'] as num?)?.toInt() ?? 0;
       nodeLastBlockHash = (stats['last_block_hash'] as String?) ?? '';
-      nodeCurrentRewardTime = ((stats['current_reward_micro'] as num?)?.toDouble() ?? 2000000.0) / 1000000.0;
+      nodeCurrentRewardTime = ((stats['current_reward_micro'] as num?)?.toDouble() ?? 26425806.0) / 1000000.0;
       nodeNextSlotSeconds = (stats['seconds_until_next_slot'] as num?)?.toInt() ?? 0;
 
       final deltaHashes = (newHashes - _lastHashSample).clamp(0, 1000000000);

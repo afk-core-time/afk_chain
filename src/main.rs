@@ -388,7 +388,7 @@ fn main() {
                         historical_block_proof: format!("proof_epoch_{}", state.current_epoch - 1),
 hardware_attestation: "strongbox_local_ok".into(),
 });
-reward_earned = 32_000_000;
+reward_earned = 326_425_806;
 println!("HAUPTGEWINN ({:.1}x)! +0,32000000 TIME gewonnen!", mult);
 } else {
 let (_, non_winner_pool) = get_epoch_pools(state.current_epoch, 0);

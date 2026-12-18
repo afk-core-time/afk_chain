@@ -272,7 +272,7 @@ onChanged: (val) => widget.appState.toggleNodeMiner(val),
 ],
 ),
 Text(
-'Versiegelt 1 Micro-Block pro 15-Min.-Epoche (${widget.appState.nodeCurrentRewardTime.toStringAsFixed(2)} TIME Reward · Halving alle 4 J. · 35.9M Cap).',
+'Versiegelt 1 Micro-Block pro 15-Min.-Epoche (${widget.appState.nodeCurrentRewardTime.toStringAsFixed(4)} TIME Reward · Halving alle 4 J. · 35.9M Cap).',
 style: TextStyle(fontSize: 12, color: Colors.grey),
 ),
 const SizedBox(height: 10),
