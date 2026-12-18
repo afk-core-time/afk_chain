@@ -40,6 +40,17 @@ pub struct RoutedMessage {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LazyClaimProof {
+    pub wallet_address: String,
+    pub pubkey_hex: String,
+    pub epoch: u64,
+    pub offline_epochs: u64,
+    pub vrf_hash: String,
+    pub reward_micro: u64,
+    pub signature: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum P2pWireMessage {
     Hello {
         peer: PeerInfo,
@@ -51,6 +62,18 @@ pub enum P2pWireMessage {
     NewTransaction {
         tx: Transaction,
         is_fluff: bool,
+    },
+    LazyClaim {
+        claim: LazyClaimProof,
+    },
+    PunchRequest {
+        requester_id: String,
+        target_peer_id: String,
+        public_addr: String,
+    },
+    PunchOffer {
+        peer_id: String,
+        peer_addr: String,
     },
 }
 
@@ -103,7 +126,61 @@ impl P2pNetwork {
         battery_percent >= 15 || is_charging
     }
 
-    /// Startet einen Hintergrund-TCP-Listener für eingehende P2P-Nachrichten
+    fn network_cipher_key() -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        h.update(b"AFK_TIMECOIN_P2P_TRANSPORT_KEY_V1");
+        if let Ok(psk) = std::env::var("AFK_NETWORK_PSK") {
+            h.update(psk.as_bytes());
+        }
+        h.finalize().into()
+    }
+
+    fn encrypt_wire_payload(plaintext_json: &str) -> Option<String> {
+        use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
+        use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+        use rand::RngCore;
+
+        let key = Self::network_cipher_key();
+        let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
+        let mut nonce_bytes = [0u8; 12];
+        rand::rngs::OsRng.fill_bytes(&mut nonce_bytes);
+        let ciphertext = cipher
+            .encrypt(Nonce::from_slice(&nonce_bytes), plaintext_json.as_bytes())
+            .ok()?;
+
+        Some(format!(
+            "AFK_ENC_V1:{}:{}",
+            B64.encode(nonce_bytes),
+            B64.encode(ciphertext)
+        ))
+    }
+
+    fn decrypt_wire_payload(raw_line: &str) -> Option<String> {
+        let trimmed = raw_line.trim();
+        if let Some(rest) = trimmed.strip_prefix("AFK_ENC_V1:") {
+            use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
+            use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+
+            let (nonce_b64, cipher_b64) = rest.split_once(':')?;
+            let nonce_bytes = B64.decode(nonce_b64).ok()?;
+            let cipher_bytes = B64.decode(cipher_b64).ok()?;
+            if nonce_bytes.len() != 12 {
+                return None;
+            }
+            let key = Self::network_cipher_key();
+            let cipher = Aes256Gcm::new_from_slice(&key).ok()?;
+            let plaintext = cipher
+                .decrypt(Nonce::from_slice(&nonce_bytes), cipher_bytes.as_ref())
+                .ok()?;
+            String::from_utf8(plaintext).ok()
+        } else {
+            // Abwärtskompatibilität für unverschlüsselte v0.2.0-Peers
+            Some(trimmed.to_string())
+        }
+    }
+
+    /// Startet einen DoS-gehärteten, verschlüsselten Hintergrund-TCP-Listener
     pub fn start_listener(
         listen_addr: String,
         inbox: Arc<Mutex<Vec<P2pWireMessage>>>,
@@ -113,30 +190,41 @@ impl P2pNetwork {
 
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                let mut reader = BufReader::new(stream);
-                let mut line = String::new();
-                if reader.read_line(&mut line).is_ok() {
-                    if let Ok(msg) = serde_json::from_str::<P2pWireMessage>(line.trim()) {
-                        if let Ok(mut queue) = inbox.lock() {
-                            queue.push(msg);
+                let inbox_clone = Arc::clone(&inbox);
+                thread::spawn(move || {
+                    use std::io::Read;
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                    // Max. 64 KB pro Nachricht gegen Speicher-DoS
+                    let limited = stream.take(65_536);
+                    let mut reader = BufReader::new(limited);
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).is_ok() {
+                        if let Some(json_str) = Self::decrypt_wire_payload(&line) {
+                            if let Ok(msg) = serde_json::from_str::<P2pWireMessage>(&json_str) {
+                                if let Ok(mut queue) = inbox_clone.lock() {
+                                    queue.push(msg);
+                                }
+                            }
                         }
                     }
-                }
+                });
             }
         });
 
         Ok(())
     }
 
-    /// Sendet eine Nachricht direkt an einen Peer
+    /// Sendet eine AES-256-GCM-verschlüsselte Nachricht direkt an einen Peer
     pub fn send_to_addr(addr: &str, msg: &P2pWireMessage) -> bool {
         if let Ok(mut stream) = TcpStream::connect_timeout(
             &addr.parse().unwrap_or_else(|_| "127.0.0.1:9000".parse().unwrap()),
-            Duration::from_millis(400),
+            Duration::from_millis(600),
         ) {
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
             if let Ok(json) = serde_json::to_string(msg) {
-                let _ = writeln!(stream, "{}", json);
-                return true;
+                if let Some(encrypted) = Self::encrypt_wire_payload(&json) {
+                    return writeln!(stream, "{}", encrypted).is_ok();
+                }
             }
         }
         false

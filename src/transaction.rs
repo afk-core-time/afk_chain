@@ -13,6 +13,8 @@ pub struct Transaction {
     pub nonce: u64,
     pub is_active_fullnode: bool,
     pub signature: String,
+    #[serde(default)]
+    pub stealth_output: Option<crate::wallet::StealthOutput>,
 }
 
 #[derive(Debug, Clone)]

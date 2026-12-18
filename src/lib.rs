@@ -90,7 +90,7 @@ pub extern "C" fn afk_poll_incoming_tx_ffi(wallet_addr_ptr: *const c_char) -> *m
                     }));
                 }
             }
-            P2pWireMessage::Hello { .. } => {}
+            P2pWireMessage::Hello { .. } | P2pWireMessage::LazyClaim { .. } | P2pWireMessage::PunchRequest { .. } | P2pWireMessage::PunchOffer { .. } => {}
         }
     }
 
@@ -240,6 +240,7 @@ pub extern "C" fn afk_calc_receiver_micro_ffi(
         nonce: 1,
         is_active_fullnode,
         signature: String::new(),
+        stealth_output: None,
     };
     tx.calculate_split(current_epoch, TOTAL_MINTING_EPOCHS)
         .receiver_amount
@@ -304,6 +305,7 @@ pub extern "C" fn afk_p2p_send_tx_ffi(
         nonce,
         is_active_fullnode: true,
         signature: String::new(),
+stealth_output: None,
 };
 if tx.sign_with_wallet(&signer_wallet).is_err() {
 return false;
@@ -382,4 +384,120 @@ pub extern "C" fn afk_auto_connect_dns_seeds_ffi(wallet_addr_ptr: *const c_char)
         }
     }
     CString::new("").unwrap().into_raw()
+}
+
+// --- v0.3.0: P2P Lazy-Claim Broadcast & Dual-Key Stealth Scanner ---
+
+#[no_mangle]
+pub extern "C" fn afk_broadcast_lazy_claim_ffi(
+    peer_addr_ptr: *const c_char,
+    mnemonic_ptr: *const c_char,
+    epoch: u64,
+    offline_epochs: u64,
+    vrf_hash_ptr: *const c_char,
+    reward_micro: u64,
+) -> bool {
+    if peer_addr_ptr.is_null() || mnemonic_ptr.is_null() || vrf_hash_ptr.is_null() {
+        return false;
+    }
+    let peer_addr = unsafe { CStr::from_ptr(peer_addr_ptr) }.to_str().unwrap_or("");
+    let phrase = unsafe { CStr::from_ptr(mnemonic_ptr) }.to_str().unwrap_or("");
+    let vrf_hash = unsafe { CStr::from_ptr(vrf_hash_ptr) }.to_str().unwrap_or("");
+
+    let Ok(wallet) = AfkWallet::from_mnemonic(phrase) else {
+        return false;
+    };
+
+    let payload = format!(
+        "AFK_CLAIM_V1:{}:{}:{}:{}:{}",
+        wallet.public_address, epoch, offline_epochs, vrf_hash, reward_micro
+    );
+    let Ok(signature) = wallet.sign_bytes(payload.as_bytes()) else {
+        return false;
+    };
+
+    let claim = network::LazyClaimProof {
+        wallet_address: wallet.public_address,
+        pubkey_hex: wallet.public_key_hex,
+        epoch,
+        offline_epochs,
+        vrf_hash: vrf_hash.to_string(),
+        reward_micro,
+        signature,
+    };
+
+    let wire = P2pWireMessage::LazyClaim { claim };
+    if peer_addr.is_empty() || peer_addr == "auto" {
+        for seed in P2pNetwork::resolve_dns_seeds() {
+            if P2pNetwork::send_to_addr(&seed, &wire) {
+                return true;
+            }
+        }
+        false
+    } else {
+        P2pNetwork::send_to_addr(peer_addr, &wire)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn afk_poll_incoming_stealth_ffi(
+    wallet_addr_ptr: *const c_char,
+    view_secret_ptr: *const c_char,
+) -> *mut c_char {
+    if wallet_addr_ptr.is_null() {
+        return CString::new("[]").unwrap().into_raw();
+    }
+    let my_addr = unsafe { CStr::from_ptr(wallet_addr_ptr) }.to_str().unwrap_or("");
+    let view_sec = if view_secret_ptr.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(view_secret_ptr) }.to_str().unwrap_or("")
+    };
+
+    let scanner_wallet = AfkWallet {
+        mnemonic: None,
+        spend_secret: String::new(),
+        view_secret: view_sec.to_string(),
+        public_key_hex: String::new(),
+        public_address: my_addr.to_string(),
+        liquid_balance_micro: 0,
+        vaults: Vec::new(),
+    };
+
+    let messages: Vec<P2pWireMessage> = {
+        if let Ok(mut queue) = get_mobile_inbox().lock() {
+            queue.drain(..).collect()
+        } else {
+            Vec::new()
+        }
+    };
+
+    let mut events = Vec::new();
+    for msg in messages {
+        if let P2pWireMessage::NewTransaction { tx, .. } = msg {
+            let is_direct = tx.receiver == my_addr;
+            let is_stealth = !view_sec.is_empty()
+                && tx
+                    .stealth_output
+                    .as_ref()
+                    .map(|out| scanner_wallet.owns_stealth_output(out))
+                    .unwrap_or(false);
+
+            if (is_direct || is_stealth) && tx.verify_signature() {
+                let split = tx.calculate_split(1, TOTAL_MINTING_EPOCHS);
+                let amount_time = (split.receiver_amount as f64) / (MICRO_UNIT as f64);
+                events.push(serde_json::json!({
+                    "kind": if is_stealth { "stealth_tx" } else { "tx" },
+                    "sender": tx.sender,
+                    "receiver": tx.receiver,
+                    "amount_time": amount_time,
+                    "epoch": 0
+                }));
+            }
+        }
+    }
+
+    CString::new(serde_json::Value::Array(events).to_string())
+        .unwrap()
+        .into_raw()
 }

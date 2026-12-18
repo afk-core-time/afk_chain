@@ -1,47 +1,46 @@
 package com.example.afk_mobile
 
-import android.content.BroadcastReceiver
-import android.content.Context
+import android.Manifest
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "afk_chain/screen_events"
-    private var screenReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        requestNotificationPermissionIfNeeded()
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setStreamHandler(
             object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    screenReceiver = object : BroadcastReceiver() {
-                        override fun onReceive(context: Context?, intent: Intent?) {
-                            when (intent?.action) {
-                                Intent.ACTION_SCREEN_OFF -> events?.success("SCREEN_OFF")
-                                Intent.ACTION_SCREEN_ON -> events?.success("SCREEN_ON")
-                                Intent.ACTION_USER_PRESENT -> events?.success("USER_PRESENT")
-                            }
-                        }
+                    AfkStandbyService.onScreenEvent = { state ->
+                        runOnUiThread { events?.success(state) }
                     }
-                    val filter = IntentFilter().apply {
-                        addAction(Intent.ACTION_SCREEN_OFF)
-                        addAction(Intent.ACTION_SCREEN_ON)
-                        addAction(Intent.ACTION_USER_PRESENT)
+                    val serviceIntent = Intent(this@MainActivity, AfkStandbyService::class.java)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(serviceIntent)
+                    } else {
+                        startService(serviceIntent)
                     }
-                    registerReceiver(screenReceiver, filter)
                 }
 
                 override fun onCancel(arguments: Any?) {
-                    if (screenReceiver != null) {
-                        unregisterReceiver(screenReceiver)
-                        screenReceiver = null
-                    }
+                    AfkStandbyService.onScreenEvent = null
                 }
             }
         )
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+            }
+        }
     }
 }

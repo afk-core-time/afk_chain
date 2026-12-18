@@ -139,6 +139,15 @@ fn process_inbox(
                     let _ = net.route_transaction(tx, false, 0);
                 }
             }
+            P2pWireMessage::LazyClaim { claim } => {
+                println!("[LazyClaim] Epoche {} | Wallet {} | Reward: {} Micro-TIME", claim.epoch, claim.wallet_address, claim.reward_micro);
+            }
+            P2pWireMessage::PunchRequest { requester_id, public_addr, .. } => {
+                println!("[NAT-Punch] Hole-Punching-Anfrage von {} ({})", requester_id, public_addr);
+            }
+            P2pWireMessage::PunchOffer { peer_id, peer_addr } => {
+                println!("[NAT-Punch] Peer-Angebot {} @ {}", peer_id, peer_addr);
+            }
         }
     }
     count
@@ -363,6 +372,7 @@ state.nonce += 1;
                     nonce: state.nonce,
                     is_active_fullnode: true,
                     signature: String::new(),
+                    stealth_output: None,
                 };
                 if let Err(e) = tx.sign_with_wallet(&state.wallet) {
                     println!("Signatur-Fehler: {}", e);
