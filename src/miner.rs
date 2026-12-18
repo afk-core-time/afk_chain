@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const MAX_TOTAL_SUPPLY_MICRO: u64 = 36_000_000 * 1_000_000;
+pub const MAX_TOTAL_SUPPLY_MICRO: u64 = 35_905_536 * 1_000_000;
 pub const MAX_NODE_POOL_20Y_MICRO: u64 = 5_400_000 * 1_000_000; // Max. 15% der 36 Mio. TIME über 20 Jahre
 pub const TOTAL_20Y_EPOCHS: u64 = 701_280;                      // 20 Jahre à 365.25 Tage à 96 Epochen
 pub const HALVING_INTERVAL_EPOCHS: u64 = 140_256;               // Alle 4 Jahre (701.280 / 5)

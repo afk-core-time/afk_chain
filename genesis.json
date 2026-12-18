@@ -3,10 +3,12 @@
   "coin": "TimeCoin",
   "ticker": "TIME",
   "decimals": 8,
-  "max_supply_time": 36000000,
+  "max_supply_time": 35905536,
   "minting_years": 20,
   "epoch_duration_seconds": 900,
   "total_minting_epochs": 701280,
   "creator_wallet": "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5",
-  "genesis_timestamp": 1766064000
+  "genesis_timestamp": 1766064000,
+  "afk_pool_percent": 80,
+  "node_pow_pool_percent": 20
 }

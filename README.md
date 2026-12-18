@@ -28,7 +28,7 @@ Eine dezentrale, energieeffiziente Zero-Backend P2P-Blockchain und Digital-Wellb
 | Parameter | Wert |
 | :--- | :--- |
 | **Coin / Ticker** | TimeCoin (`TIME`) |
-| **Maximaler Supply** | `36.000.000 TIME` (hart gedeckelt) |
+| **Maximaler Supply** | `35.905.536 TIME` (hart gedeckelt) |
 | **Emissionszeitraum** | `20 Jahre` (`701.280 Epochen` à `15 Minuten`) |
 | **Aufteilung** | `85 %` Proof-of-AFK (Smartphones) · max. `15 %` Full-Node PoW-Pool |
 | **Node Block-Reward** | `2,00 TIME` (Jahre 1–4), 4-Jahres-Halving alle `140.256 Epochen` |
@@ -83,11 +83,11 @@ flutter build apk --release --target-platform android-arm64
 Überprüfe vor der Installation die kryptografische Integrität der Release-Dateien:
 
 ```text
-047c8a662a75135d852fa98057bdfa51be090ae8e8a5f066a09d59b75e52c4a3  afk_chain-linux-x86_64
-a4ad67f2e9ccd4cb30a311320148142c6fb5b56ff826de91b385d4be8594962c  afk_chain-windows-x86_64.exe
+f7cee9f8fce61af051ef3d9bb85af43780e5b3fead90fee3703df10e378d6f55  afk_chain-linux-x86_64
+28f14deb56af34bdf0a836801669caab5872012bcaf88a3b961575c66650063f  afk_chain-windows-x86_64.exe
 635d1e54bdbe292165f98573d2e3a8ff4731b8a39be7a473244126d106897d86  AFK_Gesamtdokumentation_v1.0.0_Mainnet.pdf
-482982391861061c6b90db4a119060d51cd4905acfbf2cf85adc0d47758c710c  AFK_Mobile_v1.0.0_Mainnet.apk
-472bdfb5dfb24c4e06b0c7713d0b1a066d85811cb588fece1ff0d8d7c1b5a0d9  genesis.json
+c586a565f9763db7cde867f620a9026a1bc9cd11016d4b782d832a451e04266f  AFK_Mobile_v1.0.0_Mainnet.apk
+9f47ef582854365ce7cdbdd14369365719819889a3aa44c4db7b395e67f2f99f  genesis.json
 ```
 
 ---

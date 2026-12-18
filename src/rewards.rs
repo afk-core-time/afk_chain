@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 pub const MICRO_UNIT: u64 = 100_000_000;
-pub const EPOCH_REWARD_MICRO: u64 = 5_120_000_000;
+pub const EPOCH_REWARD_MICRO: u64 = 4_096_000_000; // 80% AFK-Pool (28.724.428,80 TIME / 701.280 Epochen)
 pub const MAIN_WINNER_SLOTS: usize = 128;
-pub const MAIN_WINNER_PRIZE_MICRO: u64 = 32_000_000;
-pub const NON_WINNER_POOL_MICRO: u64 = 1_024_000_000;
+pub const MAIN_WINNER_PRIZE_MICRO: u64 = 25_600_000; // (80% von EPOCH_REWARD_MICRO) / 128 Slots = 0.256 TIME
+pub const NON_WINNER_POOL_MICRO: u64 = 819_200_000;  // 20% von EPOCH_REWARD_MICRO = 8.192 TIME/Epoche
 pub const TOTAL_MINTING_EPOCHS: u64 = 701_280;
 pub const CREATOR_WALLET_ADDRESS: &str = "afk1c4829a5615124c1f8702615fccdb97cd41f61fd5";
 
